@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "colorfulprint"
+version = "0.2.0"
+description = "ICC soft proofing and batch photo printing for Windows and macOS"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "Pillow>=11,<14",
+    "PySide6-Essentials>=6.8,<7",
+    "pywin32>=306; sys_platform == 'win32'",
+    "pyobjc-framework-Cocoa>=10; sys_platform == 'darwin'",
+]
+
+[project.gui-scripts]
+colorfulprint = "colorfulprint.__main__:main"
+
+[project.optional-dependencies]
+test = ["pypdf>=5,<8", "pypdfium2>=4,<6"]
+
+[tool.setuptools.packages.find]
+include = ["colorfulprint*"]
+
+[tool.setuptools.package-data]
+colorfulprint = ["assets/*.icc"]

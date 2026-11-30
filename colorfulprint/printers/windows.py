@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from ctypes import wintypes as wt
 from pathlib import Path
 
+import pywintypes
 import win32con as wc
 import win32gui
 import win32print
@@ -60,7 +61,7 @@ def queues() -> tuple[list[str], str]:
     names = [p["pPrinterName"] for p in win32print.EnumPrinters(flags, None, 4)]
     try:
         default = win32print.GetDefaultPrinter()
-    except win32print.error:
+    except (pywintypes.error, RuntimeError):
         default = ""
     return names, default
 
@@ -103,7 +104,7 @@ class Printer:
         self.media_types = self._choices(wc.DC_MEDIATYPES, wc.DC_MEDIATYPENAMES)
         try:
             self.landscape_rotation = win32print.DeviceCapabilities(name, self.port, wc.DC_ORIENTATION)
-        except win32print.error:
+        except pywintypes.error:
             self.landscape_rotation = 0
         self._read_defaults()
 
@@ -111,7 +112,7 @@ class Printer:
         try:
             keys = win32print.DeviceCapabilities(self.name, self.port, ids)
             names = win32print.DeviceCapabilities(self.name, self.port, labels)
-        except win32print.error:
+        except pywintypes.error:
             return []
         if not isinstance(keys, (tuple, list)) or not isinstance(names, (tuple, list)):
             return []

@@ -37,7 +37,7 @@ class WindowTests(unittest.TestCase):
         window = MainWindow()
         self.addCleanup(window.close)
         with TemporaryDirectory() as temp:
-            folder = Path(temp)
+            folder = Path(temp).resolve()
             paths = [folder / "one.png", folder / "two.png"]
             Image.new("RGB", (160, 100), (34, 165, 200)).save(paths[0])
             p3 = working_spaces()["Display P3"]

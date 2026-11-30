@@ -4,7 +4,7 @@ import json
 from functools import lru_cache
 from importlib.resources import files
 
-from PySide6.QtCore import QCoreApplication, QLibraryInfo, QLocale, QSettings, QTranslator
+from PySide6.QtCore import QCoreApplication, QLibraryInfo, QLocale, QSettings, Qt, QTranslator
 
 LANGUAGES = {
     "en": "English",
@@ -59,6 +59,9 @@ def set_language(preference):
     QLocale.setDefault(system if preference == "system" else QLocale(language))
     app = QCoreApplication.instance()
     if app is not None:
+        # Native pickers use the OS language. Use Qt pickers for an explicit override.
+        override = preference in LANGUAGES and language != resolve_language("system", system.uiLanguages())
+        app.setAttribute(Qt.ApplicationAttribute.AA_DontUseNativeDialogs, override)
         if _qt_translator is not None:
             app.removeTranslator(_qt_translator)
         _qt_translator = None

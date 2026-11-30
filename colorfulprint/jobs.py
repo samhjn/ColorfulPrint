@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 from .color import Recipe, load_image, render_device, render_preview
+from .i18n import tr
 from .layout import PrintSettings
 from .profiles import ColorError, srgb
 
@@ -53,7 +54,7 @@ def export_proofs(paths: list[Path], recipe: Recipe, directory: Path, progress: 
     result = ExportResult()
     try:
         for idx, path in enumerate(paths):
-            progress(idx, len(paths), f"正在校样 {path.name}")
+            progress(idx, len(paths), tr("正在校样 {name}", name=path.name))
             try:
                 source = load_image(path, recipe.fallback)
                 proof = render_preview(source, recipe, srgb(), True)
@@ -70,17 +71,17 @@ def print_batch(paths: list[Path], recipe: Recipe, printer, settings: PrintSetti
     output_mode = recipe.output().mode
     raster_format = printer.raster_formats.get(output_mode)
     if not raster_format:
-        raise ColorError(f"此打印后端未接入 {output_mode} 设备输出。该配置可用于软打样和校样导出。")
+        raise ColorError(tr("此打印后端未接入 {output_mode} 设备输出。该配置可用于软打样和校样导出。", output_mode=output_mode))
     if not paths or settings.copies < 1:
-        raise ValueError("请选择至少一张图像和一份副本。")
+        raise ValueError(tr("请选择至少一张图像和一份副本。"))
     settings.check_count(len(paths))
     if output_file and any(path.resolve() == output_file.resolve() for path in paths):
-        raise ValueError("打印输出文件与源图像同名，请选择另一个输出文件。")
+        raise ValueError(tr("打印输出文件与源图像同名，请选择另一个输出文件。"))
     # Complete all source reads and ICC conversions before opening a spool job.
     with TemporaryDirectory(prefix="colorfulprint-") as folder:
         rasters = []
         for index, path in enumerate(paths):
-            progress(index, len(paths), f"准备打印数据 · {path.name}")
+            progress(index, len(paths), tr("准备打印数据 · {name}", name=path.name))
             raster = Path(folder) / f"{index}.{raster_format}"
             try:
                 source = load_image(path, recipe.fallback)
@@ -88,5 +89,5 @@ def print_batch(paths: list[Path], recipe: Recipe, printer, settings: PrintSetti
             except Exception as exc:
                 raise ColorError(f"{path.name} — {exc}") from exc
             rasters.append(raster)
-        progress(0, len(paths), "正在提交打印任务")
+        progress(0, len(paths), tr("正在提交打印任务"))
         return printer.submit(rasters, settings, progress, output_file)

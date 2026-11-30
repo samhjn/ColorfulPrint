@@ -12,6 +12,8 @@ from PIL import ImageCms
 from PySide6.QtCore import QPointF
 from PySide6.QtGui import QColorSpace
 
+from .i18n import tr
+
 
 class ColorError(ValueError):
     pass
@@ -28,7 +30,7 @@ class Tag:
 class Profile:
     data: bytes = field(repr=False)
     cms: ImageCms.ImageCmsProfile = field(repr=False)
-    name: str
+    description: str
     space: str
     device_class: str
     pcs: str
@@ -36,10 +38,14 @@ class Profile:
     tags: tuple[Tag, ...]
 
     @property
+    def name(self) -> str:
+        return self.description or tr("未命名 ICC")
+
+    @property
     def mode(self) -> str:
         modes = {"RGB": "RGB", "CMYK": "CMYK", "GRAY": "L", "Lab": "LAB"}
         if self.space not in modes:
-            raise ColorError(f"当前转换引擎未接入 {self.space} 像素格式。")
+            raise ColorError(tr("当前转换引擎未接入 {space} 像素格式。", space=self.space))
         return modes[self.space]
 
     def check_role(self, role: str) -> None:
@@ -49,11 +55,13 @@ class Profile:
             "display": {"mntr", "spac"},
         }
         if self.device_class not in allowed[role] or self.pcs not in {"Lab", "XYZ"}:
-            raise ColorError(f"此用途不支持设备类别 {self.device_class} 或连接空间 {self.pcs}。")
+            raise ColorError(tr(
+                "此用途不支持设备类别 {device_class} 或连接空间 {pcs}。",
+                device_class=self.device_class, pcs=self.pcs))
         if role == "display" and self.space != "RGB":
-            raise ColorError("显示器需要 RGB ICC。")
+            raise ColorError(tr("显示器需要 RGB ICC。"))
         if role == "printer" and self.space not in {"RGB", "CMYK"}:
-            raise ColorError("当前支持 RGB 和 CMYK 输出配置的软打样。")
+            raise ColorError(tr("当前支持 RGB 和 CMYK 输出配置的软打样。"))
         if role == "source":
             _ = self.mode
 
@@ -61,31 +69,31 @@ class Profile:
 @lru_cache(maxsize=16)
 def read_profile(data: bytes) -> Profile:
     if len(data) < 132 or data[36:40] != b"acsp":
-        raise ColorError("ICC 文件头无效。")
+        raise ColorError(tr("ICC 文件头无效。"))
     size = int.from_bytes(data[:4], "big")
     count = int.from_bytes(data[128:132], "big")
     table_end = 132 + 12 * count
     if not table_end <= size <= len(data):
-        raise ColorError("ICC 长度或标签目录无效。")
+        raise ColorError(tr("ICC 长度或标签目录无效。"))
     if data[8] not in (2, 4):
-        raise ColorError(f"当前支持 ICC v2 和 v4，此文件的主版本为 {data[8]}。")
+        raise ColorError(tr("当前支持 ICC v2 和 v4，此文件的主版本为 {version}。", version=data[8]))
     data = data[:size]
     tags = []
     for idx in range(count):
         sig, offset, length = struct.unpack_from(">4sII", data, 132 + 12 * idx)
         if offset < table_end or length < 8 or offset + length > size:
-            raise ColorError("ICC 标签超出文件范围。")
+            raise ColorError(tr("ICC 标签超出文件范围。"))
         tags.append(Tag(sig.decode("ascii", "replace"),
                         data[offset:offset + 4].decode("ascii", "replace"), length))
     try:
         cms = ImageCms.ImageCmsProfile(BytesIO(data))
         p = cms.profile
-        return Profile(data, cms, p.profile_description or "未命名 ICC",
+        return Profile(data, cms, p.profile_description,
                        p.xcolor_space.strip(), p.device_class.strip(),
                        p.connection_space.strip(), f"{data[8]}.{data[9] >> 4}.{data[9] & 15}",
                        tuple(tags))
     except (OSError, ValueError, TypeError, ImageCms.PyCMSError) as exc:
-        raise ColorError(f"LittleCMS 无法读取此 ICC：{exc}") from exc
+        raise ColorError(tr("LittleCMS 无法读取此 ICC：{exc}", exc=exc)) from exc
 
 
 @lru_cache(maxsize=1)

@@ -1,10 +1,11 @@
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QLibraryInfo, QLocale, QTimer, QTranslator
+from PySide6.QtCore import QTimer
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QApplication
 
+from .i18n import saved_preference, set_language
 from .widgets import STYLE
 from .window import MainWindow
 
@@ -15,12 +16,10 @@ def main():
     app.setOrganizationName("ColorfulPrint")
     app.setStyle("Fusion")
     font = QFont()
-    font.setFamilies(["Inter", "Microsoft YaHei UI", "PingFang SC", "sans-serif"])
+    font.setFamilies(["Inter", app.font().family(), "sans-serif"])
     app.setFont(font)
     app.setStyleSheet(STYLE)
-    translator = QTranslator(app)
-    if translator.load(QLocale("zh_CN"), "qtbase", "_", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
-        app.installTranslator(translator)
+    set_language(saved_preference())
     window = MainWindow()
     window.show()
     window.attach_screen()

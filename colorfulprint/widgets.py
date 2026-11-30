@@ -1,3 +1,5 @@
+from functools import partial
+
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
@@ -9,6 +11,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+from .i18n import tr
 
 STYLE = """
 QWidget { color: #202c2a; font-size: 13px; }
@@ -59,6 +63,35 @@ def button(text, callback, style=""):
     widget.setObjectName(style)
     widget.clicked.connect(callback)
     return widget
+
+
+class TextBindings:
+    """Reapply static widget labels in place when the user switches languages."""
+
+    def __init__(self):
+        self.entries = []
+
+    def bind(self, setter, source):
+        self.entries.append((setter, source))
+        setter(tr(source))
+
+    def refresh(self):
+        for setter, source in self.entries:
+            setter(tr(source))
+
+    def label(self, source, style=""):
+        widget = label("", style)
+        self.bind(widget.setText, source)
+        return widget
+
+    def button(self, source, callback, style=""):
+        widget = button("", callback, style)
+        self.bind(widget.setText, source)
+        return widget
+
+    def item(self, combo, source, data):
+        combo.addItem("", data)
+        self.bind(partial(combo.setItemText, combo.count() - 1), source)
 
 
 def rule():
@@ -195,7 +228,7 @@ class ImageView(QGraphicsView):
 class EmptyView(QWidget):
     openRequested = Signal()
 
-    def __init__(self):
+    def __init__(self, texts):
         super().__init__()
         self.setObjectName("empty")
         self.setStyleSheet(
@@ -204,11 +237,11 @@ class EmptyView(QWidget):
         )
         layout = QVBoxLayout(self)
         layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        title = label("将图像拖到这里", "heading")
+        title = texts.label("将图像拖到这里", "heading")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(title)
         types = label("JPEG  ·  PNG  ·  TIFF  ·  WebP  ·  BMP", "formats")
         types.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(types)
         layout.addSpacing(8)
-        layout.addWidget(button("选择图像…", self.openRequested.emit), alignment=Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(texts.button("选择图像…", self.openRequested.emit), alignment=Qt.AlignmentFlag.AlignCenter)

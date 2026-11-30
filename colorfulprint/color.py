@@ -5,6 +5,7 @@ from pathlib import Path
 
 from PIL import Image, ImageCms, ImageOps
 
+from .i18n import tr
 from .profiles import ColorError, Profile, read_profile, srgb, working_spaces
 
 Intent = ImageCms.Intent
@@ -46,7 +47,7 @@ class Recipe:
 
     def output(self) -> Profile:
         if not self.printer:
-            raise ColorError("请先加载与打印机及纸张匹配的 ICC。")
+            raise ColorError(tr("请先加载与打印机及纸张匹配的 ICC。"))
         self.printer.check_role("printer")
         return self.printer
 
@@ -84,8 +85,10 @@ def load_image(path: Path, fallback: Profile, max_edge: int | None = None) -> So
     if image.mode == "L" and profile.space == "RGB":
         image = image.convert("RGB")
     if image.mode != profile.mode:
-        label = "内嵌" if embedded is not None else "回退"
-        raise ColorError(f"图像为 {image.mode}，{label} ICC 为 {profile.space}。请提供匹配的源 ICC。")
+        label = tr("内嵌") if embedded is not None else tr("回退")
+        raise ColorError(tr(
+            "图像为 {mode}，{label} ICC 为 {space}。请提供匹配的源 ICC。",
+            mode=image.mode, label=label, space=profile.space))
     if max_edge:
         image.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
     return Source(image, profile, size, embedded is not None)
@@ -109,8 +112,8 @@ def _transform(source: Profile, target: Profile, intent: Intent, bpc: bool,
     except (ValueError, ImageCms.PyCMSError) as exc:
         names = f"{source.name} → {target.name}"
         if proof:
-            names += f"（校样：{proof.name}）"
-        raise ColorError(f"无法建立 ICC 转换 {names}。请检查配置文件是否包含所需方向的转换表。") from exc
+            names += tr("（校样：{proof}）", proof=proof.name)
+        raise ColorError(tr("无法建立 ICC 转换 {names}。请检查配置文件是否包含所需方向的转换表。", names=names)) from exc
 
 
 def _adjust(source: Source, recipe: Recipe) -> tuple[Image.Image, Profile]:
@@ -146,7 +149,7 @@ def neutral_lightness(profile: Profile) -> list[float]:
     """Sample the profile's forward transform along RGB gray or the black ink axis."""
     mode = profile.mode
     if mode not in ("L", "RGB", "CMYK") or profile.device_class not in {"prtr", "mntr", "scnr", "spac"}:
-        raise ColorError("此配置没有可采样的灰阶轴。")
+        raise ColorError(tr("此配置没有可采样的灰阶轴。"))
     ramp = Image.linear_gradient("L").rotate(90)
     ramp = ramp.crop((0, 0, 256, 1))
     if mode == "CMYK":
@@ -162,7 +165,7 @@ def neutral_lightness(profile: Profile) -> list[float]:
 def gamut_projection(profile: Profile) -> list[tuple[int, int, tuple[int, int, int]]]:
     """Project a regular device grid into the D50 PCS a*b* plane."""
     if profile.space not in {"RGB", "CMYK"} or profile.device_class not in {"prtr", "mntr", "scnr", "spac"}:
-        raise ColorError("色域投影支持带正向转换的 RGB 或 CMYK 配置。")
+        raise ColorError(tr("色域投影支持带正向转换的 RGB 或 CMYK 配置。"))
     channels = len(profile.mode)
     steps = 8 if channels == 3 else 4
     levels = [round(255 * i / steps) for i in range(steps + 1)]

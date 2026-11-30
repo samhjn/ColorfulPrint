@@ -5,6 +5,8 @@ from math import isfinite
 
 from PIL import Image
 
+from .i18n import tr
+
 
 @dataclass(frozen=True)
 class Paper:
@@ -35,7 +37,7 @@ class Page:
         if (not all(isfinite(v) for v in (self.width, self.height, p.x, p.y, p.width, p.height))
                 or min(self.width, self.height) <= 0 or min(self.width, p.x + p.width) <= max(0, p.x)
                 or min(self.height, p.y + p.height) <= max(0, p.y)):
-            raise ValueError("驱动未报告有效的纸张尺寸或可打印区域。")
+            raise ValueError(tr("驱动未报告有效的纸张尺寸或可打印区域。"))
 
     @classmethod
     def from_paper(cls, paper: Paper, landscape: bool, *, landscape_top="left"):
@@ -67,7 +69,7 @@ class Page:
         right = min(self.width - margin, p.x + p.width)
         bottom = min(self.height - margin, p.y + p.height)
         if right <= left or bottom <= top:
-            raise ValueError("页边距过大，纸张上没有可用的打印区域。")
+            raise ValueError(tr("页边距过大，纸张上没有可用的打印区域。"))
         return Rect(left, top, right - left, bottom - top)
 
 
@@ -83,11 +85,11 @@ class PhotoLayout:
 
     def __post_init__(self):
         if self.rotation not in (None, 0, 90, 180, 270):
-            raise ValueError("照片旋转角度必须是 90° 的倍数。")
+            raise ValueError(tr("照片旋转角度必须是 90° 的倍数。"))
         if not isfinite(self.zoom) or self.zoom < 1:
-            raise ValueError("裁切放大倍率至少为 100%。")
+            raise ValueError(tr("裁切放大倍率至少为 100%。"))
         if not (0 <= self.anchor_x <= 1 and 0 <= self.anchor_y <= 1):
-            raise ValueError("裁切位置须在图像范围内。")
+            raise ValueError(tr("裁切位置须在图像范围内。"))
 
 
 @dataclass(frozen=True)
@@ -107,11 +109,11 @@ class PrintSettings:
 
     def check_count(self, count: int):
         if self.photos and len(self.photos) != count:
-            raise ValueError("照片排版数量与打印队列不符，请重新打开打印设置。")
+            raise ValueError(tr("照片排版数量与打印队列不符，请重新打开打印设置。"))
 
     def area(self, page: Page):
         if self.borderless and not page.borderless:
-            raise ValueError("当前纸张、介质和进纸设置仍有硬件白边。请选择支持无边距的组合，或关闭无边距。")
+            raise ValueError(tr("当前纸张、介质和进纸设置仍有硬件白边。请选择支持无边距的组合，或关闭无边距。"))
         return page.area(0 if self.borderless else self.margin)
 
 

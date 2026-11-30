@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .i18n import tr
 from .layout import PhotoLayout, PrintSettings, compose
 from .printers import backend
 from .widgets import button, label
@@ -38,7 +39,7 @@ class SheetView(QWidget):
         self.fill = False
         self.drag = self.image_key = self.turned_image = None
         self.setMinimumSize(245, 240)
-        self.setAccessibleName("打印排版预览")
+        self.setAccessibleName(tr("打印排版预览"))
 
     def frame(self):
         if self.preview and self.area:
@@ -134,7 +135,7 @@ class CropMap(QWidget):
         self.grab_offset = None
         self.setMinimumHeight(80)
         self.setMaximumHeight(180)
-        self.setAccessibleName("原图与取景框")
+        self.setAccessibleName(tr("原图与取景框"))
 
     def boxes(self, frame):
         w, h = frame.size
@@ -201,7 +202,7 @@ class CropMap(QWidget):
 class PrintDialog(QDialog):
     def __init__(self, parent, paths, recipe, display, photo_layouts=None, previous=None):
         super().__init__(parent)
-        self.setWindowTitle("打印设置")
+        self.setWindowTitle(tr("打印设置"))
         self.resize(890, 580)
         self.paths, self.recipe, self.display = paths, recipe, display
         self.photos = [(photo_layouts or {}).get(path, PhotoLayout()) for path in paths]
@@ -229,12 +230,12 @@ class PrintDialog(QDialog):
         left.addWidget(self.photo_info)
         nav = QHBoxLayout()
         self.images = QComboBox()
-        self.images.setAccessibleName("当前照片")
+        self.images.setAccessibleName(tr("当前照片"))
         self.images.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         for i, path in enumerate(paths, 1):
             self.images.addItem(f"{i} / {len(paths)}   {path.name}", path)
-        self.prev_btn = button("上一张", lambda: self.images.setCurrentIndex(self.index - 1), "small")
-        self.next_btn = button("下一张", lambda: self.images.setCurrentIndex(self.index + 1), "small")
+        self.prev_btn = button(tr("上一张"), lambda: self.images.setCurrentIndex(self.index - 1), "small")
+        self.next_btn = button(tr("下一张"), lambda: self.images.setCurrentIndex(self.index + 1), "small")
         nav.addWidget(self.prev_btn)
         nav.addWidget(self.images, 1)
         nav.addWidget(self.next_btn)
@@ -242,17 +243,17 @@ class PrintDialog(QDialog):
         columns.addLayout(left, 3)
         tabs = QTabWidget()
         tabs.setMinimumWidth(320)
-        tabs.addTab(self._paper_tab(), "纸张与进纸")
-        tabs.addTab(self._photo_tab(), "逐张裁切")
+        tabs.addTab(self._paper_tab(), tr("纸张与进纸"))
+        tabs.addTab(self._photo_tab(), tr("逐张裁切"))
         columns.addWidget(tabs, 2)
         outer.addLayout(columns, 1)
-        self.notice = label("正在查找打印机…", "muted")
+        self.notice = label(tr("正在查找打印机…"), "muted")
         self.notice.setWordWrap(True)
         outer.addWidget(self.notice)
         buttons = QHBoxLayout()
         buttons.addStretch()
-        buttons.addWidget(button("取消", self.reject))
-        self.send = button("打印", self.confirm, "primary")
+        buttons.addWidget(button(tr("取消"), self.reject))
+        self.send = button(tr("打印"), self.confirm, "primary")
         self.send.setEnabled(False)
         buttons.addWidget(self.send)
         outer.addLayout(buttons)
@@ -279,11 +280,11 @@ class PrintDialog(QDialog):
         self.devices, self.papers, self.medium, self.source = (QComboBox() for _ in range(4))
         for combo in (self.devices, self.papers, self.medium, self.source):
             combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        self.preferences_btn = button("驱动属性…", self.preferences)
+        self.preferences_btn = button(tr("驱动属性…"), self.preferences)
         self.preferences_btn.setEnabled(False)
         self.orientation = QComboBox()
-        self.orientation.addItems(["纵向", "横向"])
-        self.borderless = QCheckBox("无边距打印")
+        self.orientation.addItems([tr("纵向"), tr("横向")])
+        self.borderless = QCheckBox(tr("无边距打印"))
         self.margin = QDoubleSpinBox()
         self.margin.setRange(0, 200)
         self.margin.setDecimals(1)
@@ -291,21 +292,21 @@ class PrintDialog(QDialog):
         self.margin.setSuffix(" mm")
         self.copies = QSpinBox()
         self.copies.setRange(1, 99)
-        form.addRow("打印机", self.devices)
-        form.addRow("纸张大小", self.papers)
-        form.addRow("进纸来源", self.source)
-        form.addRow("介质类型", self.medium)
+        form.addRow(tr("打印机"), self.devices)
+        form.addRow(tr("纸张大小"), self.papers)
+        form.addRow(tr("进纸来源"), self.source)
+        form.addRow(tr("介质类型"), self.medium)
         form.addRow("", self.preferences_btn)
-        form.addRow("纸张方向", self.orientation)
+        form.addRow(tr("纸张方向"), self.orientation)
         form.addRow("", self.borderless)
-        form.addRow("页边距", self.margin)
-        form.addRow("整批份数", self.copies)
+        form.addRow(tr("页边距"), self.margin)
+        form.addRow(tr("整批份数"), self.copies)
         layout.addLayout(form)
         self.edge_info = label("", "muted")
         self.edge_info.setWordWrap(True)
         layout.addWidget(self.edge_info)
         layout.addStretch()
-        note = label(f"打印 ICC · {self.recipe.output().name}\n介质和驱动质量应与制作 ICC 时一致。", "muted")
+        note = label(tr("打印 ICC · {name}\n介质和驱动质量应与制作 ICC 时一致。", name=self.recipe.output().name), "muted")
         note.setWordWrap(True)
         layout.addWidget(note)
         return tab
@@ -316,10 +317,10 @@ class PrintDialog(QDialog):
         form = QFormLayout()
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         self.mode, self.rotation = QComboBox(), QComboBox()
-        self.mode.addItems(["随纸张 · 完整保留", "完整保留", "铺满并裁切"])
-        for title, angle in (("自动匹配 · 顺时针转向", "auto-cw"), ("自动匹配 · 逆时针转向", "auto-ccw"),
-                             ("保持照片原方向", 0), ("顺时针 90°", 90),
-                             ("旋转 180°", 180), ("逆时针 90°", 270)):
+        self.mode.addItems([tr("随纸张 · 完整保留"), tr("完整保留"), tr("铺满并裁切")])
+        for title, angle in ((tr("自动匹配 · 顺时针转向"), "auto-cw"), (tr("自动匹配 · 逆时针转向"), "auto-ccw"),
+                             (tr("保持照片原方向"), 0), (tr("顺时针 90°"), 90),
+                             (tr("旋转 180°"), 180), (tr("逆时针 90°"), 270)):
             self.rotation.addItem(title, angle)
         self.zoom = QSpinBox()
         self.zoom.setRange(100, 400)
@@ -331,20 +332,20 @@ class PrintDialog(QDialog):
             spin.setDecimals(1)
             spin.setSingleStep(1)
             spin.setSuffix("%")
-        for title, control in (("图像排版", self.mode), ("照片方向", self.rotation), ("裁切放大", self.zoom),
-                               ("水平取景", self.anchor_x), ("垂直取景", self.anchor_y)):
+        for title, control in ((tr("图像排版"), self.mode), (tr("照片方向"), self.rotation), (tr("裁切放大"), self.zoom),
+                               (tr("水平取景"), self.anchor_x), (tr("垂直取景"), self.anchor_y)):
             form.addRow(title, control)
         layout.addLayout(form)
-        hint = label("铺满时可拖动左侧照片，或在下方原图中移动取景框。", "muted")
+        hint = label(tr("铺满时可拖动左侧照片，或在下方原图中移动取景框。"), "muted")
         hint.setWordWrap(True)
         layout.addWidget(hint)
         row = QHBoxLayout()
-        row.addWidget(button("重置此张", self.reset_photo))
-        self.apply_btn = button("应用到全部照片", self.apply_all)
+        row.addWidget(button(tr("重置此张"), self.reset_photo))
+        self.apply_btn = button(tr("应用到全部照片"), self.apply_all)
         self.apply_btn.setEnabled(len(self.paths) > 1)
         row.addWidget(self.apply_btn)
         layout.addLayout(row)
-        layout.addWidget(label("原图取景", "field"))
+        layout.addWidget(label(tr("原图取景"), "field"))
         self.crop_map = CropMap(self.sheet)
         layout.addWidget(self.crop_map, 1)
         self.mode.currentIndexChanged.connect(lambda i: self.edit_photo(fill=(None, False, True)[i]))
@@ -378,7 +379,7 @@ class PrintDialog(QDialog):
             if self.photos[self.index] != edited:
                 self.photos[self.index] = edited
                 self.before_apply = None
-                self.apply_btn.setText("应用到全部照片")
+                self.apply_btn.setText(tr("应用到全部照片"))
                 self.refresh_sheet()
 
     def pan(self, x, y):
@@ -387,7 +388,7 @@ class PrintDialog(QDialog):
 
     def reset_photo(self):
         self.before_apply = None
-        self.apply_btn.setText("应用到全部照片")
+        self.apply_btn.setText(tr("应用到全部照片"))
         self.photos[self.index] = PhotoLayout()
         self.sync_photo()
         self.refresh_sheet()
@@ -396,11 +397,11 @@ class PrintDialog(QDialog):
         if self.before_apply is None:
             self.before_apply = tuple(self.photos)
             self.photos[:] = [self.photos[self.index]] * len(self.paths)
-            self.apply_btn.setText("撤销批量应用")
+            self.apply_btn.setText(tr("撤销批量应用"))
         else:
             self.photos[:] = self.before_apply
             self.before_apply = None
-            self.apply_btn.setText("应用到全部照片")
+            self.apply_btn.setText(tr("应用到全部照片"))
             self.sync_photo()
         self.refresh_sheet()
 
@@ -434,7 +435,7 @@ class PrintDialog(QDialog):
         self.refresh_sheet()
         name = self.devices.currentText()
         if name:
-            self.notice.setText("正在读取纸张与进纸来源…")
+            self.notice.setText(tr("正在读取纸张与进纸来源…"))
             previous = self.previous[0] if self.previous and self.previous[0].name == name else None
             def read_printer():
                 printer = backend().Printer(name)
@@ -451,7 +452,7 @@ class PrintDialog(QDialog):
         if key == "list":
             names, default = result
             if not names:
-                self.geometry_error = "系统中未找到打印机。请添加打印队列后重新打开此窗口。"
+                self.geometry_error = tr("系统中未找到打印机。请添加打印队列后重新打开此窗口。")
                 self.refresh_sheet()
                 return
             if self.previous and self.previous[0].name in names:
@@ -469,7 +470,7 @@ class PrintDialog(QDialog):
             self.papers.addItem(title, paper)
             self.papers.setItemData(self.papers.count() - 1, title, Qt.ItemDataRole.ToolTipRole)
         for combo, choices in ((self.medium, result.media_types), (self.source, result.sources)):
-            combo.addItem("使用驱动设置", "")
+            combo.addItem(tr("使用驱动设置"), "")
             for value, title in choices:
                 combo.addItem(title, value)
             combo.setEnabled(bool(choices))
@@ -483,7 +484,7 @@ class PrintDialog(QDialog):
         if result.papers:
             self.load_geometry()
         else:
-            self.geometry_error = "此打印队列没有报告可用的纸张规格。"
+            self.geometry_error = tr("此打印队列没有报告可用的纸张规格。")
             self.refresh_sheet()
 
     def apply_driver_defaults(self, saved=None):
@@ -505,7 +506,7 @@ class PrintDialog(QDialog):
                 self.loading = False
                 self.load_geometry()
         except Exception as exc:
-            QMessageBox.warning(self, "打印机驱动", str(exc))
+            QMessageBox.warning(self, tr("打印机驱动"), str(exc))
 
     def change_borderless(self, checked):
         if checked:
@@ -513,7 +514,7 @@ class PrintDialog(QDialog):
         with QSignalBlocker(self.margin):
             self.margin.setValue(0 if checked else self.normal_margin)
         self.margin.setEnabled(not checked)
-        self.mode.setItemText(0, "随纸张 · 铺满裁切" if checked else "随纸张 · 完整保留")
+        self.mode.setItemText(0, tr("随纸张 · 铺满裁切") if checked else tr("随纸张 · 完整保留"))
         self.load_geometry()
 
     def settings(self, include_photos=True):
@@ -533,7 +534,7 @@ class PrintDialog(QDialog):
         self.geometry_error = ""
         self.refresh_sheet()
         if self.printer and self.papers.currentData():
-            self.notice.setText("正在读取驱动可打印区域…")
+            self.notice.setText(tr("正在读取驱动可打印区域…"))
             self.page_work.submit("page", self.printer.geometry, self.settings(False))
 
     def geometry_ready(self, key, result, error):
@@ -551,25 +552,29 @@ class PrintDialog(QDialog):
         note = self.geometry_error
         if self.page:
             left, top, right, bottom = self.page.margins
-            edge = f"硬件余量（mm）  左 {left:.1f}   上 {top:.1f}   右 {right:.1f}   下 {bottom:.1f}"
+            edge = tr(
+                "硬件余量（mm）  左 {left:.1f}   上 {top:.1f}   右 {right:.1f}   下 {bottom:.1f}",
+                left=left, top=top, right=right, bottom=bottom)
             if self.page.portrait_top:
-                edge += "\n绿色标记指向驱动纵向纸张的上边。装纸方向按纸盒图示。"
+                edge += tr("\n绿色标记指向驱动纵向纸张的上边。装纸方向按纸盒图示。")
             if settings.borderless and self.page.borderless:
-                edge += "\n驱动可能为消除白边而略微扩大图像。"
+                edge += tr("\n驱动可能为消除白边而略微扩大图像。")
             elif settings.margin == 0 and not self.page.borderless:
-                edge += "\n预览中的浅灰边为驱动留白。"
+                edge += tr("\n预览中的浅灰边为驱动留白。")
             self.edge_info.setText(edge)
             try:
                 self.sheet.area = settings.area(self.page)
                 a = self.sheet.area
-                note = f"图像区域 {a.width:.1f} × {a.height:.1f} mm  ·  {len(self.paths)} 张照片 × {settings.copies} 份"
+                note = tr(
+                    "图像区域 {width:.1f} × {height:.1f} mm  ·  {photos} 张照片 × {copies} 份",
+                    width=a.width, height=a.height, photos=len(self.paths), copies=settings.copies)
                 self.send.setEnabled(self.sheet.preview is not None)
             except ValueError as exc:
                 note = str(exc)
                 if settings.borderless and not self.page.borderless:
                     self.sheet.area = self.page.area(0)
                     if hasattr(self.printer, "preferences"):
-                        note += " 也可在「驱动属性」中启用无边距。"
+                        note += tr(" 也可在「驱动属性」中启用无边距。")
         if self.preview_error:
             note = f"{self.paths[self.index].name} — {self.preview_error}"
         if note:
@@ -580,14 +585,16 @@ class PrintDialog(QDialog):
         if frame:
             x0, y0, x1, y1 = frame.pixel_box
             keep = (x1 - x0) * (y1 - y0) / (frame.size[0] * frame.size[1])
-            angle = {0: "原方向", 90: "顺时针 90°", 180: "旋转 180°", 270: "逆时针 90°"}[frame.rotation]
-            info = f"{angle}  ·  保留 {keep:.1%} 画面  ·  {x1 - x0} × {y1 - y0} px"
-            for axis, gap in (("左右", frame.dest.x - self.sheet.area.x), ("上下", frame.dest.y - self.sheet.area.y)):
+            angle = {0: tr("原方向"), 90: tr("顺时针 90°"), 180: tr("旋转 180°"), 270: tr("逆时针 90°")}[frame.rotation]
+            info = tr(
+                "{angle}  ·  保留 {keep:.1%} 画面  ·  {width} × {height} px",
+                angle=angle, keep=keep, width=x1 - x0, height=y1 - y0)
+            for axis, gap in ((tr("左右"), frame.dest.x - self.sheet.area.x), (tr("上下"), frame.dest.y - self.sheet.area.y)):
                 if gap >= 0.05:
-                    info += f"  ·  {axis}各多留白 {gap:.1f} mm"
+                    info += tr("  ·  {axis}各多留白 {gap:.1f} mm", axis=axis, gap=gap)
             self.photo_info.setText(info)
         else:
-            self.photo_info.setText("正在加载照片…" if not self.sheet.preview and not self.preview_error else "")
+            self.photo_info.setText(tr("正在加载照片…") if not self.sheet.preview and not self.preview_error else "")
         if not self.sheet.drag:
             self.sheet.setCursor(Qt.CursorShape.OpenHandCursor if fill and frame else Qt.CursorShape.ArrowCursor)
         self.sheet.update()
@@ -599,8 +606,8 @@ class PrintDialog(QDialog):
         if self.printer.file_port:
             name = self.printer.name.lower()
             suffix = ".pdf" if "pdf" in name else ".oxps" if "xps" in name else ".prn"
-            filename, _ = QFileDialog.getSaveFileName(self, "打印输出文件", f"ColorfulPrint{suffix}",
-                                                       f"打印文件 (*{suffix})")
+            filename, _ = QFileDialog.getSaveFileName(self, tr("打印输出文件"), f"ColorfulPrint{suffix}",
+                                                       tr("打印文件") + f" (*{suffix})")
             if not filename:
                 return
             self.output_file = Path(filename)

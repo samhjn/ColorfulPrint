@@ -25,4 +25,4 @@ test = ["pypdf>=5,<8", "pypdfium2>=4,<6"]
 include = ["colorfulprint*"]
 
 [tool.setuptools.package-data]
-colorfulprint = ["assets/*.icc"]
+colorfulprint = ["assets/*.icc", "locales/*.json"]

@@ -11,6 +11,7 @@ import win32gui
 import win32print
 from PIL import Image
 
+from ..i18n import tr
 from ..layout import Page, Paper, PrintSettings, Rect, compose
 from . import NATIVE_RASTER_FORMATS
 from .winmode import DevMode, driver_mode, request_borderless
@@ -50,7 +51,7 @@ stretch_dib = _api("StretchDIBits", *([ct.c_int] * 8), ct.c_void_p, ct.c_void_p,
 def _success(code, action):
     if code <= 0:
         error = ct.get_last_error()
-        raise OSError(f"{action}失败（GDI {code}，Windows {error}）。")
+        raise OSError(tr("{action}失败（GDI {code}，Windows {error}）。", action=action, code=code, error=error))
     return code
 
 
@@ -167,7 +168,7 @@ class Printer:
         if check and (actual.PaperSize != mode.PaperSize or actual.Orientation != mode.Orientation
                       or (settings.source != "" and actual.DefaultSource != settings.source)
                       or (settings.media_type != "" and actual.MediaType != settings.media_type)):
-            raise ValueError("驱动未接受所选纸张、进纸来源、介质或方向。请检查驱动属性。")
+            raise ValueError(tr("驱动未接受所选纸张、进纸来源、介质或方向。请检查驱动属性。"))
         return validated
 
     def _borderless_mode(self, handle, settings, base):
@@ -195,7 +196,7 @@ class Printer:
     def _metrics(self, dc, landscape):
         dx, dy = get_cap(dc, wc.LOGPIXELSX) / 25.4, get_cap(dc, wc.LOGPIXELSY) / 25.4
         if min(dx, dy) <= 0:
-            raise OSError("驱动未报告有效的设备分辨率。")
+            raise OSError(tr("驱动未报告有效的设备分辨率。"))
         rect = Rect(get_cap(dc, wc.PHYSICALOFFSETX) / dx, get_cap(dc, wc.PHYSICALOFFSETY) / dy,
                     get_cap(dc, wc.HORZRES) / dx, get_cap(dc, wc.VERTRES) / dy)
         edge = {270: "left", 90: "right"}.get(self.landscape_rotation) if landscape else "top"
@@ -222,7 +223,7 @@ class Printer:
         bottom = round((dest.y + dest.height - printable.y) * dy)
         count = stretch_dib(dc, left, top, max(1, right - left), max(1, bottom - top),
                             0, 0, width, height, pixels, header, 0, wc.SRCCOPY)
-        _success(count, "传输打印像素")
+        _success(count, tr("传输打印像素"))
 
     def submit(self, rasters: list[Path], settings, progress, output_file=None) -> str:
         settings.check_count(len(rasters))
@@ -230,21 +231,21 @@ class Printer:
             page, dx, dy = self._metrics(dc, settings.landscape)
             area = settings.area(page)
             doc = DocInfo(ct.sizeof(DocInfo), "ColorfulPrint", str(output_file) if output_file else None, None, 0)
-            job = _success(start_doc(dc, ct.byref(doc)), "创建打印任务")
+            job = _success(start_doc(dc, ct.byref(doc)), tr("创建打印任务"))
             try:
                 total = len(rasters) * settings.copies
                 for index in range(total):
-                    progress(index, total, f"提交第 {index + 1} / {total} 页")
-                    _success(start_page(dc), "开始打印页")
+                    progress(index, total, tr("提交第 {page} / {total} 页", page=index + 1, total=total))
+                    _success(start_page(dc), tr("开始打印页"))
                     # ICM_DONE_OUTSIDEDC tells GDI these pixels already match this device.
                     if not set_icm(dc, 4) and not set_icm(dc, 1) and get_cap(dc, wc.COLORMGMTCAPS):
-                        raise OSError("驱动未允许关闭系统色彩转换。")
+                        raise OSError(tr("驱动未允许关闭系统色彩转换。"))
                     photo_index = index % len(rasters)
                     self._draw(dc, rasters[photo_index], area, settings.photo(photo_index),
                                settings.fill, page.printable, dx, dy)
-                    _success(end_page(dc), "结束打印页")
-                _success(end_doc(dc), "提交打印任务")
+                    _success(end_page(dc), tr("结束打印页"))
+                _success(end_doc(dc), tr("提交打印任务"))
             except BaseException:
                 abort_doc(dc)
                 raise
-        return f"{self.name} · 任务 {job}"
+        return tr("{printer} · 任务 {job}", printer=self.name, job=job)

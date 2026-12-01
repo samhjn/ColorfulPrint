@@ -419,8 +419,8 @@ class PrintDialog(QDialog):
         self.preview_work.submit(path, make_preview, path, self.recipe, self.display, True, 900)
 
     def preview_ready(self, key, result, error):
-        self.sheet.preview, self.preview_error = result, error
-        self.images.setToolTip(error or str(key))
+        self.sheet.preview, self.preview_error = result, str(error)
+        self.images.setToolTip(self.preview_error or str(key))
         self.refresh_sheet()
 
     def choose_device(self):
@@ -447,7 +447,7 @@ class PrintDialog(QDialog):
 
     def device_ready(self, key, result, error):
         if error:
-            self.geometry_error = error
+            self.geometry_error = str(error)
             self.refresh_sheet()
             return
         if key == "list":
@@ -466,8 +466,11 @@ class PrintDialog(QDialog):
         self.printer = result
         self.loading = True
         self.preferences_btn.setEnabled(hasattr(result, "preferences"))
+        locale = self.locale()
         for paper in result.papers:
-            title = f"{paper.label}  ({paper.width:g} × {paper.height:g} mm)"
+            width = locale.toString(float(paper.width), "g", 6)
+            height = locale.toString(float(paper.height), "g", 6)
+            title = f"{paper.label}  ({width} × {height} mm)"
             self.papers.addItem(title, paper)
             self.papers.setItemData(self.papers.count() - 1, title, Qt.ItemDataRole.ToolTipRole)
         for combo, choices in ((self.medium, result.media_types), (self.source, result.sources)):
@@ -539,10 +542,15 @@ class PrintDialog(QDialog):
             self.page_work.submit("page", self.printer.geometry, self.settings(False))
 
     def geometry_ready(self, key, result, error):
-        self.page, self.geometry_error = result, error
+        self.page, self.geometry_error = result, str(error)
         self.refresh_sheet()
 
     def refresh_sheet(self):
+        locale = self.locale()
+
+        def decimal(value):
+            return locale.toString(float(value), "f", 1)
+
         settings = self.settings(False)
         photo = self.photos[self.index]
         fill = settings.fill if photo.fill is None else photo.fill
@@ -554,8 +562,8 @@ class PrintDialog(QDialog):
         if self.page:
             left, top, right, bottom = self.page.margins
             edge = tr(
-                "Hardware margins (mm)  Left {left:.1f}   Top {top:.1f}   Right {right:.1f}   Bottom {bottom:.1f}",
-                left=left, top=top, right=right, bottom=bottom)
+                "Hardware margins (mm)  Left {left}   Top {top}   Right {right}   Bottom {bottom}",
+                left=decimal(left), top=decimal(top), right=decimal(right), bottom=decimal(bottom))
             if self.page.portrait_top:
                 edge += tr("\nThe green marker shows the top edge in portrait orientation. Follow the tray diagram when loading paper.")
             if settings.borderless and self.page.borderless:
@@ -567,8 +575,8 @@ class PrintDialog(QDialog):
                 self.sheet.area = settings.area(self.page)
                 a = self.sheet.area
                 note = tr(
-                    "Image area {width:.1f} × {height:.1f} mm  ·  Photos: {photos}  ·  Copies: {copies}",
-                    width=a.width, height=a.height, photos=len(self.paths), copies=settings.copies)
+                    "Image area {width} × {height} mm  ·  Photos: {photos}  ·  Copies: {copies}",
+                    width=decimal(a.width), height=decimal(a.height), photos=len(self.paths), copies=settings.copies)
                 self.send.setEnabled(self.sheet.preview is not None)
             except ValueError as exc:
                 note = str(exc)
@@ -589,12 +597,12 @@ class PrintDialog(QDialog):
             angle = {0: tr("Original orientation"), 90: tr("90° clockwise"),
                      180: tr("Rotate 180°"), 270: tr("90° counterclockwise")}[frame.rotation]
             info = tr(
-                "{angle}  ·  {keep:.1%} retained  ·  {width} × {height} px",
-                angle=angle, keep=keep, width=x1 - x0, height=y1 - y0)
+                "{angle}  ·  {keep}{percent} retained  ·  {width} × {height} px",
+                angle=angle, keep=decimal(100 * keep), percent=locale.percent(), width=x1 - x0, height=y1 - y0)
             for axis, gap in ((tr("left and right"), frame.dest.x - self.sheet.area.x),
                               (tr("top and bottom"), frame.dest.y - self.sheet.area.y)):
                 if gap >= 0.05:
-                    info += tr("  ·  Extra space {axis}: {gap:.1f} mm per side", axis=axis, gap=gap)
+                    info += tr("  ·  Extra space {axis}: {gap} mm per side", axis=axis, gap=decimal(gap))
             self.photo_info.setText(info)
         else:
             self.photo_info.setText(tr("Loading photo…") if not self.sheet.preview and not self.preview_error else "")

@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PIL import Image, ImageCms, ImageOps
 
-from .i18n import tr, tr_noop
+from .i18n import Message, tr_noop
 from .profiles import ColorError, Profile, read_profile, srgb, working_spaces
 
 Intent = ImageCms.Intent
@@ -47,7 +47,7 @@ class Recipe:
 
     def output(self) -> Profile:
         if not self.printer:
-            raise ColorError(tr("Load an ICC profile for the printer and paper first."))
+            raise ColorError(Message("Load an ICC profile for the printer and paper first."))
         self.printer.check_role("printer")
         return self.printer
 
@@ -85,8 +85,8 @@ def load_image(path: Path, fallback: Profile, max_edge: int | None = None) -> So
     if image.mode == "L" and profile.space == "RGB":
         image = image.convert("RGB")
     if image.mode != profile.mode:
-        label = tr("Embedded") if embedded is not None else tr("Fallback")
-        raise ColorError(tr(
+        label = Message("Embedded") if embedded is not None else Message("Fallback")
+        raise ColorError(Message(
             "Image mode: {mode}. Source ICC ({label}): {space}. Choose a matching source profile.",
             mode=image.mode, label=label, space=profile.space))
     if max_edge:
@@ -110,12 +110,11 @@ def _transform(source: Profile, target: Profile, intent: Intent, bpc: bool,
         return ImageCms.buildTransform(source.cms, target.cms, source.mode, target.mode,
                                        intent, flags)
     except (ValueError, ImageCms.PyCMSError) as exc:
-        names = f"{source.name} → {target.name}"
-        if proof:
-            names += tr(" (proof: {proof})", proof=proof.name)
-        raise ColorError(tr(
-            "Could not build the ICC transform {names}. "
-            "Check that the profiles contain tables for the required direction.", names=names)) from exc
+        proof_label = Message(" (proof: {proof})", proof=proof) if proof else ""
+        raise ColorError(Message(
+            "Could not build the ICC transform {input_name} → {output_name}{proof}. "
+            "Check that the profiles contain tables for the required direction.",
+            input_name=source, output_name=target, proof=proof_label)) from exc
 
 
 def _adjust(source: Source, recipe: Recipe) -> tuple[Image.Image, Profile]:
@@ -151,7 +150,7 @@ def neutral_lightness(profile: Profile) -> list[float]:
     """Sample the profile's forward transform along RGB gray or the black ink axis."""
     mode = profile.mode
     if mode not in ("L", "RGB", "CMYK") or profile.device_class not in {"prtr", "mntr", "scnr", "spac"}:
-        raise ColorError(tr("This profile has no gray axis to sample."))
+        raise ColorError(Message("This profile has no gray axis to sample."))
     ramp = Image.linear_gradient("L").rotate(90)
     ramp = ramp.crop((0, 0, 256, 1))
     if mode == "CMYK":
@@ -167,7 +166,7 @@ def neutral_lightness(profile: Profile) -> list[float]:
 def gamut_projection(profile: Profile) -> list[tuple[int, int, tuple[int, int, int]]]:
     """Project a regular device grid into the D50 PCS a*b* plane."""
     if profile.space not in {"RGB", "CMYK"} or profile.device_class not in {"prtr", "mntr", "scnr", "spac"}:
-        raise ColorError(tr("Gamut projection requires an RGB or CMYK profile with a forward transform."))
+        raise ColorError(Message("Gamut projection requires an RGB or CMYK profile with a forward transform."))
     channels = len(profile.mode)
     steps = 8 if channels == 3 else 4
     levels = [round(255 * i / steps) for i in range(steps + 1)]

@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from PIL import Image
-from PySide6.QtCore import QLocale, QSettings
+from PySide6.QtCore import QLocale, QSettings, Qt
 from PySide6.QtWidgets import QApplication
 
 from colorfulprint.color import Intent
@@ -41,7 +41,7 @@ class LanguageTests(unittest.TestCase):
                 if not isinstance(call, ast.Call):
                     continue
                 func = call.func
-                if isinstance(func, ast.Name) and func.id in {"tr", "tr_noop"}:
+                if isinstance(func, ast.Name) and func.id in {"tr", "tr_noop", "Message"}:
                     arg = call.args[0]
                 elif (isinstance(func, ast.Attribute) and func.attr in binding_args
                       and ast.unparse(func.value) in {"texts", "self.texts"}):
@@ -72,6 +72,21 @@ class LanguageTests(unittest.TestCase):
         with patch("colorfulprint.i18n._messages", catalog("ja")):
             self.assertNotIn(message, catalog("ja"))
             self.assertEqual(tr(message, printer="Studio"), "Missing profile for Studio")
+
+    def test_explicit_fallback_language_uses_translated_qt_dialogs(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        app = QApplication.instance() or QApplication([])
+        attribute = Qt.ApplicationAttribute.AA_DontUseNativeDialogs
+        self.addCleanup(app.setAttribute, attribute, app.testAttribute(attribute))
+        self.addCleanup(QLocale.setDefault, QLocale())
+        self.addCleanup(set_language, "en")
+        german = QLocale("de_DE")
+        with patch("colorfulprint.i18n.QLocale", wraps=QLocale) as locales:
+            locales.system.return_value = german
+            set_language("en")
+            self.assertTrue(app.testAttribute(attribute))
+            set_language("system")
+            self.assertFalse(app.testAttribute(attribute))
 
     def test_switch_language_in_place_and_restore_preference(self):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")

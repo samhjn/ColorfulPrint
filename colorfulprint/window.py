@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from PySide6.QtCore import QSignalBlocker, QSize, Qt, QTimer
+from PySide6.QtCore import QLocale, QSignalBlocker, QSize, Qt, QTimer
 from PySide6.QtGui import (
     QAction,
     QGuiApplication,
@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
 
 from .color import INTENTS, Curve, Intent, Recipe
 from .dialogs import JobDialog, PrintDialog, ProfileDialog, choose_profile
-from .i18n import LANGUAGES, save_preference, saved_preference, set_language, tr, tr_noop
+from .i18n import LANGUAGES, Message, error_text, save_preference, saved_preference, set_language, tr, tr_noop
 from .jobs import Cancelled, export_proofs, print_batch
 from .printers import NATIVE_RASTER_FORMATS
 from .profiles import (
@@ -61,6 +61,11 @@ class MainWindow(QMainWindow):
         self.photo_layouts = {}
         self.last_print = None
         self.current_source = None
+        self.preview_caption = ""
+        self.preview_error = ""
+        self.thumb_errors = {}
+        self.system_profile = None
+        self.display_error = ""
         self.icc_dir = None
         self.preview_work = WorkQueue(self)
         self.thumb_work = WorkQueue(self)
@@ -114,9 +119,14 @@ class MainWindow(QMainWindow):
         preference = self.language.itemData(index)
         save_preference(preference)
         set_language(preference)
+        self.setLocale(QLocale())
         self.texts.refresh()
-        self.detect_display(self.screen())
-        self.settings_changed()
+        self.update_display_label()
+        self.update_actions()
+        self.update_preview_labels()
+        with QSignalBlocker(self.queue):
+            for path, error in self.thumb_errors.items():
+                self.items[path].setToolTip(f"{path}\n{error}")
         self.statusBar().showMessage(tr("Ready"))
 
     def header(self):
@@ -307,14 +317,18 @@ class MainWindow(QMainWindow):
                 if profile:
                     profile.check_role("display")
         except Exception as exc:
-            detail = str(exc)
+            detail = error_text(exc)
             profile = None
-        name = tr("System · {name}", name=profile.name) if profile else tr("System display · sRGB fallback")
-        self.display_combo.setItemText(0, name)
+        self.system_profile, self.display_error = profile, detail
         self.display_combo.setItemData(0, profile or srgb())
-        self.display_combo.setItemData(0, detail or name, Qt.ItemDataRole.ToolTipRole)
+        self.update_display_label()
         if self.display_combo.currentIndex() == 0:
             self.settings_changed()
+
+    def update_display_label(self):
+        name = tr("System · {name}", name=self.system_profile) if self.system_profile else tr("System display · sRGB fallback")
+        self.display_combo.setItemText(0, name)
+        self.display_combo.setItemData(0, str(self.display_error or name), Qt.ItemDataRole.ToolTipRole)
 
     def update_curve(self):
         curve = Curve(*(s.value() for s in self.sliders))
@@ -404,6 +418,7 @@ class MainWindow(QMainWindow):
         if row >= 0:
             path = self.queue.item(row).data(Qt.ItemDataRole.UserRole)
             del self.items[path]
+            self.thumb_errors.pop(path, None)
             self.photo_layouts.pop(path, None)
             self.queue.takeItem(row)
             self.update_actions()
@@ -467,6 +482,10 @@ class MainWindow(QMainWindow):
         item = self.items.get(path)
         if not item:
             return
+        if error:
+            self.thumb_errors[path] = error
+        else:
+            self.thumb_errors.pop(path, None)
         with QSignalBlocker(self.queue):
             icon = QIcon()
             if result:
@@ -484,33 +503,43 @@ class MainWindow(QMainWindow):
     def request_preview(self):
         self.preview_work.clear()
         self.current_source = None
+        self.preview_error = ""
         item = self.queue.currentItem()
         if not item:
             self.stack.setCurrentWidget(self.empty)
             self.view.canvas.clear()
-            self.metadata.clear()
+            self.preview_caption = ""
+            self.update_preview_labels()
             return
         path = item.data(Qt.ItemDataRole.UserRole)
-        self.metadata.setText(path.name)
-        self.view_note.setText(tr("Generating preview…"))
+        self.preview_caption = path.name
+        self.metadata.setToolTip(str(path))
         self.stack.setCurrentWidget(self.view_note)
+        self.update_preview_labels()
         edge = 1700 if self.fit_btn.isChecked() else None
         self.preview_work.submit(path, make_preview, path, self.recipe(), self.display_combo.currentData(),
                                  self.proof_btn.isChecked(), edge)
 
     def preview_ready(self, path, result, error):
         if error:
-            self.view_note.setText(f"{path.name}\n\n{error}")
+            self.preview_error = error
             self.stack.setCurrentWidget(self.view_note)
+            self.update_preview_labels()
             return
         self.current_source = result.source
         self.stack.setCurrentWidget(self.view)
         self.view.set_image(result.image)
         width, height = result.original_size
-        basis = tr("Embedded") if result.embedded else tr("Fallback")
-        self.metadata.setText(tr("{filename}   ·   {width} × {height} px   ·   ICC ({basis}): {name}",
-                                 filename=path.name, width=width, height=height, basis=basis, name=result.source.name))
-        self.metadata.setToolTip(str(path))
+        basis = Message("Embedded") if result.embedded else Message("Fallback")
+        self.preview_caption = Message("{filename}   ·   {width} × {height} px   ·   ICC ({basis}): {name}",
+                                       filename=path.name, width=width, height=height, basis=basis, name=result.source)
+        self.update_preview_labels()
+
+    def update_preview_labels(self):
+        self.metadata.setText(str(self.preview_caption))
+        if self.stack.currentWidget() is self.view_note:
+            self.view_note.setText(f"{self.preview_caption}\n\n{self.preview_error}" if self.preview_error
+                                   else tr("Generating preview…"))
 
     def start_export(self):
         paths = self.checked_paths()

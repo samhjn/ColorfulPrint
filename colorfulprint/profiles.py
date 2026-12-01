@@ -12,7 +12,7 @@ from PIL import ImageCms
 from PySide6.QtCore import QPointF
 from PySide6.QtGui import QColorSpace
 
-from .i18n import tr, tr_noop
+from .i18n import Message, tr, tr_noop
 
 
 class ColorError(ValueError):
@@ -41,11 +41,14 @@ class Profile:
     def name(self) -> str:
         return self.description or tr("Unnamed ICC profile")
 
+    def __str__(self):
+        return self.name
+
     @property
     def mode(self) -> str:
         modes = {"RGB": "RGB", "CMYK": "CMYK", "GRAY": "L", "Lab": "LAB"}
         if self.space not in modes:
-            raise ColorError(tr("The conversion engine does not support the {space} pixel format.", space=self.space))
+            raise ColorError(Message("The conversion engine does not support the {space} pixel format.", space=self.space))
         return modes[self.space]
 
     def check_role(self, role: str) -> None:
@@ -55,13 +58,13 @@ class Profile:
             "display": {"mntr", "spac"},
         }
         if self.device_class not in allowed[role] or self.pcs not in {"Lab", "XYZ"}:
-            raise ColorError(tr(
+            raise ColorError(Message(
                 "Device class {device_class} or connection space {pcs} is unsupported for this use.",
                 device_class=self.device_class, pcs=self.pcs))
         if role == "display" and self.space != "RGB":
-            raise ColorError(tr("The display requires an RGB ICC profile."))
+            raise ColorError(Message("The display requires an RGB ICC profile."))
         if role == "printer" and self.space not in {"RGB", "CMYK"}:
-            raise ColorError(tr("Soft proofing supports RGB and CMYK output profiles."))
+            raise ColorError(Message("Soft proofing supports RGB and CMYK output profiles."))
         if role == "source":
             _ = self.mode
 
@@ -69,20 +72,20 @@ class Profile:
 @lru_cache(maxsize=16)
 def read_profile(data: bytes) -> Profile:
     if len(data) < 132 or data[36:40] != b"acsp":
-        raise ColorError(tr("Invalid ICC profile header."))
+        raise ColorError(Message("Invalid ICC profile header."))
     size = int.from_bytes(data[:4], "big")
     count = int.from_bytes(data[128:132], "big")
     table_end = 132 + 12 * count
     if not table_end <= size <= len(data):
-        raise ColorError(tr("Invalid ICC profile length or tag table."))
+        raise ColorError(Message("Invalid ICC profile length or tag table."))
     if data[8] not in (2, 4):
-        raise ColorError(tr("ICC v2 and v4 are supported. This profile has major version {version}.", version=data[8]))
+        raise ColorError(Message("ICC v2 and v4 are supported. This profile has major version {version}.", version=data[8]))
     data = data[:size]
     tags = []
     for idx in range(count):
         sig, offset, length = struct.unpack_from(">4sII", data, 132 + 12 * idx)
         if offset < table_end or length < 8 or offset + length > size:
-            raise ColorError(tr("An ICC tag extends beyond the end of the file."))
+            raise ColorError(Message("An ICC tag extends beyond the end of the file."))
         tags.append(Tag(sig.decode("ascii", "replace"),
                         data[offset:offset + 4].decode("ascii", "replace"), length))
     try:
@@ -93,7 +96,7 @@ def read_profile(data: bytes) -> Profile:
                        p.connection_space.strip(), f"{data[8]}.{data[9] >> 4}.{data[9] & 15}",
                        tuple(tags))
     except (OSError, ValueError, TypeError, ImageCms.PyCMSError) as exc:
-        raise ColorError(tr("LittleCMS could not read this ICC profile: {exc}", exc=exc)) from exc
+        raise ColorError(Message("LittleCMS could not read this ICC profile: {exc}", exc=str(exc))) from exc
 
 
 @lru_cache(maxsize=1)

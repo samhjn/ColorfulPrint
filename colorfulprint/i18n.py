@@ -60,8 +60,7 @@ def set_language(preference):
     app = QCoreApplication.instance()
     if app is not None:
         # Native pickers use the OS language. Use Qt pickers for an explicit override.
-        override = preference in LANGUAGES and language != resolve_language("system", system.uiLanguages())
-        app.setAttribute(Qt.ApplicationAttribute.AA_DontUseNativeDialogs, override)
+        app.setAttribute(Qt.ApplicationAttribute.AA_DontUseNativeDialogs, preference in LANGUAGES)
         if _qt_translator is not None:
             app.removeTranslator(_qt_translator)
         _qt_translator = None
@@ -81,3 +80,21 @@ def tr_noop(source):
 def tr(source, **values):
     message = _messages.get(source, source)
     return message.format(**values) if values else message
+
+
+class Message:
+    """Keep the source and arguments of text that can outlive a language change."""
+
+    def __init__(self, source, **values):
+        self.source = source
+        self.values = values
+
+    def __str__(self):
+        return tr(self.source, **self.values)
+
+
+def error_text(exc):
+    # Retain a translatable diagnostic without keeping worker traceback frames alive.
+    if len(exc.args) == 1 and isinstance(exc.args[0], Message):
+        return exc.args[0]
+    return str(exc)

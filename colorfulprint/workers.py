@@ -6,14 +6,15 @@ from PySide6.QtCore import QObject, Qt, QThreadPool, Signal, Slot
 from PySide6.QtGui import QImage
 
 from .color import Recipe, load_image, render_preview
+from .i18n import error_text
 from .profiles import Profile
 from .widgets import as_qimage
 
 
 class WorkQueue(QObject):
     """Drop obsolete results when the user switches image, settings or printer."""
-    delivered = Signal(object, object, str)
-    _finished = Signal(int, object, object, str)
+    delivered = Signal(object, object, object)
+    _finished = Signal(int, object, object, object)
 
     def __init__(self, parent=None, threads=1):
         super().__init__(parent)
@@ -33,12 +34,12 @@ class WorkQueue(QObject):
             try:
                 value, error = fn(*args), ""
             except Exception as exc:
-                value, error = None, str(exc)
+                value, error = None, error_text(exc)
             self._finished.emit(generation, key, value, error)
 
         self.pool.start(compute)
 
-    @Slot(int, object, object, str)
+    @Slot(int, object, object, object)
     def _deliver(self, generation, key, value, error):
         if generation == self.generation:
             self.delivered.emit(key, value, error)

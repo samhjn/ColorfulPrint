@@ -13,6 +13,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog, QTabWidget
 
 from colorfulprint.color import Recipe, load_image, render_preview
+from colorfulprint.i18n import set_language, tr
 from colorfulprint.layout import Page, Paper, PhotoLayout
 from colorfulprint.printdialog import PrintDialog
 from colorfulprint.profiles import srgb, working_spaces
@@ -32,6 +33,71 @@ class WindowTests(unittest.TestCase):
             QTimer.singleShot(15, loop.quit)
             loop.exec()
         self.assertTrue(condition())
+
+    def test_language_switch_reuses_previews_and_retranslates_errors(self):
+        set_language("en")
+        self.addCleanup(set_language, "en")
+        with TemporaryDirectory() as temp, patch("colorfulprint.window.save_preference"), \
+                patch("colorfulprint.window.saved_preference", return_value="en"):
+            folder = Path(temp).resolve()
+            good, bad = folder / "good.png", folder / "bad.png"
+            photo = Image.new("RGB", (64, 32))
+            photo.save(good)
+            photo.save(bad, icc_profile=b"invalid")
+            window = MainWindow()
+            self.addCleanup(window.close)
+            window.actual_btn.click()
+            window.add_paths([good, bad])
+            self.wait_for(lambda: window.current_source and not window.items[good].icon().isNull()
+                          and "Invalid ICC" in window.items[bad].toolTip())
+            pixmap_key = window.view.canvas.items()[0].pixmap().cacheKey()
+            icon_key = window.items[good].icon().cacheKey()
+            with patch.object(window.preview_work, "submit") as preview, patch.object(window.thumb_work, "submit") as thumb:
+                window.language.setCurrentIndex(window.language.findData("fr"))
+                self.assertFalse(window.reload_timer.isActive())
+                preview.assert_not_called()
+                thumb.assert_not_called()
+                self.assertEqual(window.view.canvas.items()[0].pixmap().cacheKey(), pixmap_key)
+                self.assertEqual(window.items[good].icon().cacheKey(), icon_key)
+                self.assertIn(tr("Fallback"), window.metadata.text())
+                self.assertIn(tr("Invalid ICC profile header."), window.items[bad].toolTip())
+
+            # Change language while the failed preview is still awaiting delivery.
+            window.queue.setCurrentRow(1)
+            generation = window.preview_work.generation
+            window.language.setCurrentIndex(window.language.findData("ja"))
+            self.assertEqual(window.preview_work.generation, generation)
+            self.assertEqual(window.view_note.text(), tr("Generating preview…"))
+            self.wait_for(lambda: tr("Invalid ICC profile header.") in window.view_note.text())
+            window.language.setCurrentIndex(window.language.findData("en"))
+            self.assertIn("Invalid ICC profile header.", window.view_note.text())
+            self.assertFalse(window.reload_timer.isActive())
+
+    def test_print_measurements_use_the_french_locale(self):
+        set_language("fr")
+        self.addCleanup(set_language, "en")
+        paper = Paper("photo", "Photo", 100.5, 150.5, (3.5, 4, 3.5, 4))
+        printer = SimpleNamespace(
+            name="Studio", papers=[paper], default_paper=paper.key, default_landscape=False,
+            default_source="", default_medium="", media_types=[], sources=[],
+            geometry=lambda settings: Page.from_paper(paper, settings.landscape),
+        )
+        backend = SimpleNamespace(queues=lambda: (["Studio"], "Studio"), Printer=lambda _: printer)
+        with TemporaryDirectory() as temp, patch("colorfulprint.printdialog.backend", return_value=backend):
+            path = Path(temp) / "photo.png"
+            Image.new("RGB", (64, 64)).save(path)
+            dialog = PrintDialog(None, [path], Recipe(srgb(), srgb()), srgb())
+            try:
+                self.wait_for(dialog.send.isEnabled)
+                dialog.margin.setValue(5.5)
+                self.assertIn("5,5", dialog.margin.text())
+                self.assertIn("100,5 × 150,5", dialog.papers.currentText())
+                self.assertIn("Gauche 3,5", dialog.edge_info.text())
+                self.assertIn("89,5 × 139,5", dialog.notice.text())
+                self.assertIn("100,0\u00a0%", dialog.photo_info.text())
+                self.assertIn("25,0 mm", dialog.photo_info.text())
+            finally:
+                dialog.reject()
 
     def test_active_proof_tracks_selection_and_export_uses_checked_rows(self):
         window = MainWindow()

@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=64"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,6 +7,8 @@ name = "colorfulprint"
 version = "0.2.0"
 description = "ICC soft proofing and batch photo printing for Windows and macOS"
 readme = "README.md"
+license = "MIT AND CC0-1.0"
+license-files = ["LICENSE", "licenses/Compact-ICC-Profiles-CC0.txt"]
 requires-python = ">=3.10"
 dependencies = [
     "Pillow>=11,<14",

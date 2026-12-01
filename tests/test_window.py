@@ -44,7 +44,7 @@ class WindowTests(unittest.TestCase):
             Image.new("RGB", (31, 19), (171, 51, 89)).save(paths[1], icc_profile=p3.data)
             window.add_paths(paths)
             self.assertFalse(window.print_btn.isEnabled())
-            device = working_spaces()["AdobeCompat v2 (Adobe RGB 兼容)"]
+            device = working_spaces()["AdobeCompat v2 (Adobe RGB compatible)"]
             window.use_profile("printer", folder / "output.icc", device)
             window.queue.setCurrentRow(1)
             window.sliders[1].setValue(155)
@@ -96,11 +96,11 @@ class WindowTests(unittest.TestCase):
                 dialog.show()
                 self.wait_for(dialog.send.isEnabled)
                 self.assertEqual(dialog.sheet.frame().rotation, 90)
-                self.assertIn("左 3.0", dialog.edge_info.text())
+                self.assertIn("Left 3.0", dialog.edge_info.text())
                 dialog.margin.setValue(0)
                 self.assertEqual(dialog.sheet.area, dialog.page.printable)
                 dialog.borderless.setChecked(True)
-                self.wait_for(lambda: dialog.page is not None and "硬件白边" in dialog.notice.text())
+                self.wait_for(lambda: dialog.page is not None and "hardware margins" in dialog.notice.text())
                 self.assertFalse(dialog.send.isEnabled())
                 dialog.source.setCurrentIndex(dialog.source.findData(2))
                 dialog.medium.setCurrentIndex(dialog.medium.findData("glossy"))

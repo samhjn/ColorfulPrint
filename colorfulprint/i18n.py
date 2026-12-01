@@ -1,4 +1,4 @@
-"""Application messages use the original Simplified Chinese text as their keys."""
+"""Application messages use English source text as translation keys."""
 
 import json
 from functools import lru_cache
@@ -45,7 +45,7 @@ def resolve_language(preference, ui_languages):
 
 @lru_cache(maxsize=len(LANGUAGES))
 def catalog(language):
-    if language == "zh_CN":
+    if language == "en":
         return {}
     resource = files("colorfulprint").joinpath("locales", f"{language}.json")
     return json.loads(resource.read_text(encoding="utf-8"))
@@ -71,6 +71,11 @@ def set_language(preference):
             if translator.load(f"qtbase_{language}", directory):
                 app.installTranslator(translator)
                 _qt_translator = translator
+
+
+def tr_noop(source):
+    """Mark an English message for translation when its widget is displayed."""
+    return source
 
 
 def tr(source, **values):

@@ -22,7 +22,7 @@ def _command(*args) -> str:
                              errors="replace", env={**os.environ, "LC_ALL": "C"}, timeout=60)
     if process.returncode:
         raise OSError(process.stderr.strip() or tr(
-            "{command} 退出码 {code}",
+            "{command} exited with code {code}",
             command=Path(args[0]).name, code=process.returncode))
     return process.stdout.strip()
 
@@ -84,16 +84,16 @@ def _media(name: str):
         function.restype, function.argtypes = result, args
     dest = cups.cupsGetNamedDest(None, name.encode(), None)
     if not dest:
-        raise OSError(tr("未找到 CUPS 队列 {name}。", name=name))
+        raise OSError(tr("CUPS queue {name} was not found.", name=name))
     http = info = None
     try:
         resource = ct.create_string_buffer(1024)
         http = cups.cupsConnectDest(dest, 0, 5000, None, resource, len(resource), None, None)
         if not http:
-            raise OSError(tr("无法连接 CUPS 队列 {name}。", name=name))
+            raise OSError(tr("Could not connect to CUPS queue {name}.", name=name))
         info = cups.cupsCopyDestInfo(http, dest)
         if not info:
-            raise OSError(tr("无法读取 {name} 的介质信息，请检查打印机连接。", name=name))
+            raise OSError(tr("Could not read media information for {name}. Check the printer connection.", name=name))
         size = _CupsSize()
         papers = []
         for index in range(cups.cupsGetDestMediaCount(http, dest, info, 0)):
@@ -142,13 +142,13 @@ def spool_pdf(target: Path, rasters: list[Path], settings: PrintSettings, progre
                                      QPageLayout.Unit.Millimeter))
     painter = QPainter()
     if not painter.begin(writer):
-        raise OSError(tr("无法创建打印暂存文件。"))
+        raise OSError(tr("Could not create the temporary print file."))
     try:
         painter.setRenderHint(QPainter.RenderHint.LosslessImageRendering)
         for index, path in enumerate(rasters):
-            progress(index, len(rasters), tr("排版第 {page} / {total} 页", page=index + 1, total=len(rasters)))
+            progress(index, len(rasters), tr("Laying out page {page} of {total}", page=index + 1, total=len(rasters)))
             if index and not writer.newPage():
-                raise OSError(tr("无法写入下一页。"))
+                raise OSError(tr("Could not write the next page."))
             with Image.open(path) as image:
                 frame = compose(image.size, area, settings.photo(index), settings.fill)
                 pixels = as_qimage(frame.raster(image))
@@ -162,7 +162,7 @@ def spool_pdf(target: Path, rasters: list[Path], settings: PrintSettings, progre
             painter.restore()
     finally:
         if not painter.end():
-            raise OSError(tr("无法完成打印暂存文件。"))
+            raise OSError(tr("Could not finish the temporary print file."))
 
 
 class Printer:
@@ -199,7 +199,7 @@ class Printer:
             if option.startswith("media-") and value and value != "auto":
                 matches = [p for p in matches if getattr(p, field, "") in ("", "auto", value)]
         if not matches:
-            raise ValueError(tr("CUPS 未报告适用于所选介质和进纸来源的纸张。"))
+            raise ValueError(tr("CUPS reported no paper for the selected media type and source."))
         if settings.borderless:
             matches = [p for p in matches if not any(p.margins)] or matches
         return next((p for p in matches if p == selected), next((p for p in matches if p.key == selected.key), matches[0]))
@@ -213,7 +213,7 @@ class Printer:
         settings = replace(settings, paper=paper)
         pdf = rasters[0].parent / "print.pdf"
         spool_pdf(pdf, rasters, settings, progress)
-        progress(len(rasters), len(rasters), tr("提交到 CUPS"))
+        progress(len(rasters), len(rasters), tr("Submitting to CUPS"))
         args = ["/usr/bin/lp", "-d", self.name, "-n", str(settings.copies), "-t", "ColorfulPrint",
                 "-o", "print-scaling=none", "-o", "orientation-requested=3", "-o", "number-up=1",
                 "-o", "sides=one-sided", "-o", "Collate=True", "-o", "print-color-mode=color",

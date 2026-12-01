@@ -5,15 +5,15 @@ from pathlib import Path
 
 from PIL import Image, ImageCms, ImageOps
 
-from .i18n import tr
+from .i18n import tr, tr_noop
 from .profiles import ColorError, Profile, read_profile, srgb, working_spaces
 
 Intent = ImageCms.Intent
 INTENTS = {
-    "相对比色": Intent.RELATIVE_COLORIMETRIC,
-    "感知": Intent.PERCEPTUAL,
-    "饱和度": Intent.SATURATION,
-    "绝对比色": Intent.ABSOLUTE_COLORIMETRIC,
+    tr_noop("Relative colorimetric"): Intent.RELATIVE_COLORIMETRIC,
+    tr_noop("Perceptual"): Intent.PERCEPTUAL,
+    tr_noop("Saturation"): Intent.SATURATION,
+    tr_noop("Absolute colorimetric"): Intent.ABSOLUTE_COLORIMETRIC,
 }
 
 
@@ -47,7 +47,7 @@ class Recipe:
 
     def output(self) -> Profile:
         if not self.printer:
-            raise ColorError(tr("请先加载与打印机及纸张匹配的 ICC。"))
+            raise ColorError(tr("Load an ICC profile for the printer and paper first."))
         self.printer.check_role("printer")
         return self.printer
 
@@ -85,9 +85,9 @@ def load_image(path: Path, fallback: Profile, max_edge: int | None = None) -> So
     if image.mode == "L" and profile.space == "RGB":
         image = image.convert("RGB")
     if image.mode != profile.mode:
-        label = tr("内嵌") if embedded is not None else tr("回退")
+        label = tr("Embedded") if embedded is not None else tr("Fallback")
         raise ColorError(tr(
-            "图像为 {mode}，{label} ICC 为 {space}。请提供匹配的源 ICC。",
+            "Image mode: {mode}. Source ICC ({label}): {space}. Choose a matching source profile.",
             mode=image.mode, label=label, space=profile.space))
     if max_edge:
         image.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
@@ -112,8 +112,10 @@ def _transform(source: Profile, target: Profile, intent: Intent, bpc: bool,
     except (ValueError, ImageCms.PyCMSError) as exc:
         names = f"{source.name} → {target.name}"
         if proof:
-            names += tr("（校样：{proof}）", proof=proof.name)
-        raise ColorError(tr("无法建立 ICC 转换 {names}。请检查配置文件是否包含所需方向的转换表。", names=names)) from exc
+            names += tr(" (proof: {proof})", proof=proof.name)
+        raise ColorError(tr(
+            "Could not build the ICC transform {names}. "
+            "Check that the profiles contain tables for the required direction.", names=names)) from exc
 
 
 def _adjust(source: Source, recipe: Recipe) -> tuple[Image.Image, Profile]:
@@ -149,7 +151,7 @@ def neutral_lightness(profile: Profile) -> list[float]:
     """Sample the profile's forward transform along RGB gray or the black ink axis."""
     mode = profile.mode
     if mode not in ("L", "RGB", "CMYK") or profile.device_class not in {"prtr", "mntr", "scnr", "spac"}:
-        raise ColorError(tr("此配置没有可采样的灰阶轴。"))
+        raise ColorError(tr("This profile has no gray axis to sample."))
     ramp = Image.linear_gradient("L").rotate(90)
     ramp = ramp.crop((0, 0, 256, 1))
     if mode == "CMYK":
@@ -165,7 +167,7 @@ def neutral_lightness(profile: Profile) -> list[float]:
 def gamut_projection(profile: Profile) -> list[tuple[int, int, tuple[int, int, int]]]:
     """Project a regular device grid into the D50 PCS a*b* plane."""
     if profile.space not in {"RGB", "CMYK"} or profile.device_class not in {"prtr", "mntr", "scnr", "spac"}:
-        raise ColorError(tr("色域投影支持带正向转换的 RGB 或 CMYK 配置。"))
+        raise ColorError(tr("Gamut projection requires an RGB or CMYK profile with a forward transform."))
     channels = len(profile.mode)
     steps = 8 if channels == 3 else 4
     levels = [round(255 * i / steps) for i in range(steps + 1)]

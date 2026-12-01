@@ -14,4 +14,4 @@ def backend():
     if sys.platform == "darwin":
         from . import macos
         return macos
-    raise RuntimeError(tr("直接打印支持 Windows 和 macOS。"))
+    raise RuntimeError(tr("Direct printing is available on Windows and macOS."))

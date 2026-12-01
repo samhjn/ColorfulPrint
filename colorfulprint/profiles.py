@@ -12,7 +12,7 @@ from PIL import ImageCms
 from PySide6.QtCore import QPointF
 from PySide6.QtGui import QColorSpace
 
-from .i18n import tr
+from .i18n import tr, tr_noop
 
 
 class ColorError(ValueError):
@@ -39,13 +39,13 @@ class Profile:
 
     @property
     def name(self) -> str:
-        return self.description or tr("未命名 ICC")
+        return self.description or tr("Unnamed ICC profile")
 
     @property
     def mode(self) -> str:
         modes = {"RGB": "RGB", "CMYK": "CMYK", "GRAY": "L", "Lab": "LAB"}
         if self.space not in modes:
-            raise ColorError(tr("当前转换引擎未接入 {space} 像素格式。", space=self.space))
+            raise ColorError(tr("The conversion engine does not support the {space} pixel format.", space=self.space))
         return modes[self.space]
 
     def check_role(self, role: str) -> None:
@@ -56,12 +56,12 @@ class Profile:
         }
         if self.device_class not in allowed[role] or self.pcs not in {"Lab", "XYZ"}:
             raise ColorError(tr(
-                "此用途不支持设备类别 {device_class} 或连接空间 {pcs}。",
+                "Device class {device_class} or connection space {pcs} is unsupported for this use.",
                 device_class=self.device_class, pcs=self.pcs))
         if role == "display" and self.space != "RGB":
-            raise ColorError(tr("显示器需要 RGB ICC。"))
+            raise ColorError(tr("The display requires an RGB ICC profile."))
         if role == "printer" and self.space not in {"RGB", "CMYK"}:
-            raise ColorError(tr("当前支持 RGB 和 CMYK 输出配置的软打样。"))
+            raise ColorError(tr("Soft proofing supports RGB and CMYK output profiles."))
         if role == "source":
             _ = self.mode
 
@@ -69,20 +69,20 @@ class Profile:
 @lru_cache(maxsize=16)
 def read_profile(data: bytes) -> Profile:
     if len(data) < 132 or data[36:40] != b"acsp":
-        raise ColorError(tr("ICC 文件头无效。"))
+        raise ColorError(tr("Invalid ICC profile header."))
     size = int.from_bytes(data[:4], "big")
     count = int.from_bytes(data[128:132], "big")
     table_end = 132 + 12 * count
     if not table_end <= size <= len(data):
-        raise ColorError(tr("ICC 长度或标签目录无效。"))
+        raise ColorError(tr("Invalid ICC profile length or tag table."))
     if data[8] not in (2, 4):
-        raise ColorError(tr("当前支持 ICC v2 和 v4，此文件的主版本为 {version}。", version=data[8]))
+        raise ColorError(tr("ICC v2 and v4 are supported. This profile has major version {version}.", version=data[8]))
     data = data[:size]
     tags = []
     for idx in range(count):
         sig, offset, length = struct.unpack_from(">4sII", data, 132 + 12 * idx)
         if offset < table_end or length < 8 or offset + length > size:
-            raise ColorError(tr("ICC 标签超出文件范围。"))
+            raise ColorError(tr("An ICC tag extends beyond the end of the file."))
         tags.append(Tag(sig.decode("ascii", "replace"),
                         data[offset:offset + 4].decode("ascii", "replace"), length))
     try:
@@ -93,7 +93,7 @@ def read_profile(data: bytes) -> Profile:
                        p.connection_space.strip(), f"{data[8]}.{data[9] >> 4}.{data[9] & 15}",
                        tuple(tags))
     except (OSError, ValueError, TypeError, ImageCms.PyCMSError) as exc:
-        raise ColorError(tr("LittleCMS 无法读取此 ICC：{exc}", exc=exc)) from exc
+        raise ColorError(tr("LittleCMS could not read this ICC profile: {exc}", exc=exc)) from exc
 
 
 @lru_cache(maxsize=1)
@@ -101,7 +101,7 @@ def working_spaces() -> dict[str, Profile]:
     named = QColorSpace.NamedColorSpace
     spaces = {
         "sRGB": QColorSpace(named.SRgb),
-        "Adobe RGB (1998) 兼容": QColorSpace(named.AdobeRgb),
+        tr_noop("Adobe RGB (1998) compatible"): QColorSpace(named.AdobeRgb),
         "Display P3": QColorSpace(named.DisplayP3),
         "DCI-P3": QColorSpace(QPointF(.314, .351), QPointF(.680, .320),
                               QPointF(.265, .690), QPointF(.150, .060),
@@ -118,7 +118,7 @@ def working_spaces() -> dict[str, Profile]:
         profiles[name] = read_profile(bytes(space.iccProfile()))
         if space.primaries() == QColorSpace.Primaries.AdobeRgb:
             compatible = Path(__file__).with_name("assets") / "AdobeCompat-v2.icc"
-            profiles["AdobeCompat v2 (Adobe RGB 兼容)"] = read_profile(compatible.read_bytes())
+            profiles[tr_noop("AdobeCompat v2 (Adobe RGB compatible)")] = read_profile(compatible.read_bytes())
     return profiles
 
 

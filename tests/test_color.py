@@ -23,7 +23,7 @@ from colorfulprint.profiles import ColorError, read_profile, srgb, working_space
 class ColorTests(unittest.TestCase):
     def test_real_v2_and_v4_working_spaces_and_metadata(self):
         spaces = working_spaces()
-        v2 = spaces["AdobeCompat v2 (Adobe RGB 兼容)"]
+        v2 = spaces["AdobeCompat v2 (Adobe RGB compatible)"]
         self.assertTrue(v2.version.startswith("2."))
         self.assertTrue(srgb().version.startswith("4."))
         self.assertIn("rTRC", {tag.name for tag in v2.tags})
@@ -42,11 +42,11 @@ class ColorTests(unittest.TestCase):
     def test_bad_tag_bounds_or_unsupported_version(self):
         data = bytearray(srgb().data)
         struct.pack_into(">I", data, 136, len(data) + 4)
-        with self.assertRaisesRegex(ColorError, "标签"):
+        with self.assertRaisesRegex(ColorError, "tag"):
             read_profile(bytes(data))
         data = bytearray(srgb().data)
         data[8] = 5
-        with self.assertRaisesRegex(ColorError, "版本"):
+        with self.assertRaisesRegex(ColorError, "version"):
             read_profile(bytes(data))
         with self.assertRaises(ColorError):
             read_profile(srgb().data[:-10])
@@ -83,7 +83,7 @@ class ColorTests(unittest.TestCase):
 
     def test_proof_and_print_follow_separate_lcms_transforms(self):
         p3 = working_spaces()["Display P3"]
-        printer = working_spaces()["AdobeCompat v2 (Adobe RGB 兼容)"]
+        printer = working_spaces()["AdobeCompat v2 (Adobe RGB compatible)"]
         pixels = Image.new("RGB", (4, 1))
         pixels.putdata([(0, 240, 80), (191, 121, 35), (92, 131, 168), (25, 30, 32)])
         source = Source(pixels, p3, pixels.size, True)

@@ -116,7 +116,7 @@ class PrintBackendTests(unittest.TestCase):
                 self.assert_quadrants(doc, 0, (c, a, d, b))
                 self.assert_quadrants(doc, 1, (b, b, b, b))
             before = command.call_count
-            with self.assertRaisesRegex(ValueError, "硬件白边"):
+            with self.assertRaisesRegex(ValueError, "hardware margins"):
                 printer.submit(paths, replace(settings, source="main"), lambda *args: None)
             self.assertEqual(command.call_count, before)
 
@@ -141,7 +141,7 @@ class PrintBackendTests(unittest.TestCase):
             self.assertEqual(printer._borderless_mode(None, settings, base), base)
         with patch.object(printer, "_dc", return_value=nullcontext(1)), \
              patch.object(printer, "_metrics", return_value=metrics), patch.object(windows, "start_doc") as start:
-            with self.assertRaisesRegex(ValueError, "硬件白边"):
+            with self.assertRaisesRegex(ValueError, "hardware margins"):
                 printer.submit([Path("unused.bmp")], settings, lambda *args: None)
             start.assert_not_called()
 
@@ -177,7 +177,7 @@ class PrintBackendTests(unittest.TestCase):
         printer = windows.Printer(name)
         paper = next((p for p in printer.papers if p.key == printer.default_paper), printer.papers[0])
         settings = PrintSettings(paper, landscape=True, margin=8, copies=2)
-        recipe = Recipe(srgb(), working_spaces()["AdobeCompat v2 (Adobe RGB 兼容)"])
+        recipe = Recipe(srgb(), working_spaces()["AdobeCompat v2 (Adobe RGB compatible)"])
         with TemporaryDirectory() as temp:
             root = Path(temp)
             paths, expected = [], []

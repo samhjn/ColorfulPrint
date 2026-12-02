@@ -36,7 +36,7 @@ class JobTests(unittest.TestCase):
                 paths.append(path)
             existing = root / "photo-proof.png"
             existing.write_bytes(b"existing")
-            recipe = Recipe(srgb(), working_spaces()["AdobeCompat v2 (Adobe RGB 兼容)"], curve=Curve(63, 146, 193))
+            recipe = Recipe(srgb(), working_spaces()["AdobeCompat v2 (Adobe RGB compatible)"], curve=Curve(63, 146, 193))
             report = export_proofs([paths[0], root / "bad.jpg", paths[1]], recipe, root, progress)
             self.assertEqual(existing.read_bytes(), b"existing")
             self.assertEqual([p.name for p in report.written], ["photo-proof-2.png", "photo-proof-3.png"])
@@ -108,10 +108,10 @@ class JobTests(unittest.TestCase):
         self.assertEqual(page.margins, (5, 2, 3, 4))
         self.assertEqual(page.portrait_top, "right")
         self.assertEqual(PrintSettings(paper, margin=0).area(page), Rect(5, 2, 192, 94))
-        with self.assertRaisesRegex(ValueError, "硬件白边"):
+        with self.assertRaisesRegex(ValueError, "hardware margins"):
             PrintSettings(paper, borderless=True).area(page)
         overscan = Page(200, 100, Rect(-2, -1, 204, 103))
         self.assertEqual(PrintSettings(paper, margin=8, borderless=True).area(overscan), Rect(0, 0, 200, 100))
         settings = PrintSettings(paper, photos=(PhotoLayout(),))
-        with self.assertRaisesRegex(ValueError, "数量"):
+        with self.assertRaisesRegex(ValueError, "number of layouts"):
             settings.check_count(2)

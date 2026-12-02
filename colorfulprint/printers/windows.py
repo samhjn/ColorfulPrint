@@ -6,11 +6,13 @@ from contextlib import contextmanager
 from ctypes import wintypes as wt
 from pathlib import Path
 
+import pywintypes
 import win32con as wc
 import win32gui
 import win32print
 from PIL import Image
 
+from ..i18n import tr
 from ..layout import Page, Paper, PrintSettings, Rect, compose
 from . import NATIVE_RASTER_FORMATS
 from .winmode import DevMode, driver_mode, request_borderless
@@ -50,7 +52,7 @@ stretch_dib = _api("StretchDIBits", *([ct.c_int] * 8), ct.c_void_p, ct.c_void_p,
 def _success(code, action):
     if code <= 0:
         error = ct.get_last_error()
-        raise OSError(f"{action}失败（GDI {code}，Windows {error}）。")
+        raise OSError(tr("Operation failed: {action} (GDI {code}, Windows {error}).", action=action, code=code, error=error))
     return code
 
 
@@ -59,7 +61,7 @@ def queues() -> tuple[list[str], str]:
     names = [p["pPrinterName"] for p in win32print.EnumPrinters(flags, None, 4)]
     try:
         default = win32print.GetDefaultPrinter()
-    except win32print.error:
+    except (pywintypes.error, RuntimeError):
         default = ""
     return names, default
 
@@ -102,7 +104,7 @@ class Printer:
         self.media_types = self._choices(wc.DC_MEDIATYPES, wc.DC_MEDIATYPENAMES)
         try:
             self.landscape_rotation = win32print.DeviceCapabilities(name, self.port, wc.DC_ORIENTATION)
-        except win32print.error:
+        except pywintypes.error:
             self.landscape_rotation = 0
         self._read_defaults()
 
@@ -110,7 +112,7 @@ class Printer:
         try:
             keys = win32print.DeviceCapabilities(self.name, self.port, ids)
             names = win32print.DeviceCapabilities(self.name, self.port, labels)
-        except win32print.error:
+        except pywintypes.error:
             return []
         if not isinstance(keys, (tuple, list)) or not isinstance(names, (tuple, list)):
             return []
@@ -167,7 +169,7 @@ class Printer:
         if check and (actual.PaperSize != mode.PaperSize or actual.Orientation != mode.Orientation
                       or (settings.source != "" and actual.DefaultSource != settings.source)
                       or (settings.media_type != "" and actual.MediaType != settings.media_type)):
-            raise ValueError("驱动未接受所选纸张、进纸来源、介质或方向。请检查驱动属性。")
+            raise ValueError(tr("The driver rejected the paper, source, media type or orientation. Check driver properties."))
         return validated
 
     def _borderless_mode(self, handle, settings, base):
@@ -195,7 +197,7 @@ class Printer:
     def _metrics(self, dc, landscape):
         dx, dy = get_cap(dc, wc.LOGPIXELSX) / 25.4, get_cap(dc, wc.LOGPIXELSY) / 25.4
         if min(dx, dy) <= 0:
-            raise OSError("驱动未报告有效的设备分辨率。")
+            raise OSError(tr("The driver did not report a valid device resolution."))
         rect = Rect(get_cap(dc, wc.PHYSICALOFFSETX) / dx, get_cap(dc, wc.PHYSICALOFFSETY) / dy,
                     get_cap(dc, wc.HORZRES) / dx, get_cap(dc, wc.VERTRES) / dy)
         edge = {270: "left", 90: "right"}.get(self.landscape_rotation) if landscape else "top"
@@ -222,7 +224,7 @@ class Printer:
         bottom = round((dest.y + dest.height - printable.y) * dy)
         count = stretch_dib(dc, left, top, max(1, right - left), max(1, bottom - top),
                             0, 0, width, height, pixels, header, 0, wc.SRCCOPY)
-        _success(count, "传输打印像素")
+        _success(count, tr("Transfer print pixels"))
 
     def submit(self, rasters: list[Path], settings, progress, output_file=None) -> str:
         settings.check_count(len(rasters))
@@ -230,21 +232,21 @@ class Printer:
             page, dx, dy = self._metrics(dc, settings.landscape)
             area = settings.area(page)
             doc = DocInfo(ct.sizeof(DocInfo), "ColorfulPrint", str(output_file) if output_file else None, None, 0)
-            job = _success(start_doc(dc, ct.byref(doc)), "创建打印任务")
+            job = _success(start_doc(dc, ct.byref(doc)), tr("Create print job"))
             try:
                 total = len(rasters) * settings.copies
                 for index in range(total):
-                    progress(index, total, f"提交第 {index + 1} / {total} 页")
-                    _success(start_page(dc), "开始打印页")
+                    progress(index, total, tr("Submitting page {page} of {total}", page=index + 1, total=total))
+                    _success(start_page(dc), tr("Start printed page"))
                     # ICM_DONE_OUTSIDEDC tells GDI these pixels already match this device.
                     if not set_icm(dc, 4) and not set_icm(dc, 1) and get_cap(dc, wc.COLORMGMTCAPS):
-                        raise OSError("驱动未允许关闭系统色彩转换。")
+                        raise OSError(tr("The driver would not disable system color conversion."))
                     photo_index = index % len(rasters)
                     self._draw(dc, rasters[photo_index], area, settings.photo(photo_index),
                                settings.fill, page.printable, dx, dy)
-                    _success(end_page(dc), "结束打印页")
-                _success(end_doc(dc), "提交打印任务")
+                    _success(end_page(dc), tr("End printed page"))
+                _success(end_doc(dc), tr("Submit print job"))
             except BaseException:
                 abort_doc(dc)
                 raise
-        return f"{self.name} · 任务 {job}"
+        return tr("{printer} · Job {job}", printer=self.name, job=job)

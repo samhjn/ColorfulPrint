@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from PySide6.QtCore import QSignalBlocker, QSize, Qt, QTimer
+from PySide6.QtCore import QLocale, QSignalBlocker, QSize, Qt, QTimer
 from PySide6.QtGui import (
     QAction,
     QGuiApplication,
@@ -30,8 +30,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .color import INTENTS, Curve, Recipe
+from .color import INTENTS, Curve, Intent, Recipe
 from .dialogs import JobDialog, PrintDialog, ProfileDialog, choose_profile
+from .i18n import LANGUAGES, Message, error_text, save_preference, saved_preference, set_language, tr, tr_noop
 from .jobs import Cancelled, export_proofs, print_batch
 from .printers import NATIVE_RASTER_FORMATS
 from .profiles import (
@@ -41,7 +42,7 @@ from .profiles import (
     window_display_profile,
     working_spaces,
 )
-from .widgets import EmptyView, ImageView, Plot, app_icon, button, label, rule
+from .widgets import EmptyView, ImageView, Plot, TextBindings, app_icon, button, label, rule
 from .workers import WorkQueue, make_preview
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp", ".bmp"}
@@ -50,7 +51,8 @@ IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp", ".bmp"}
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("ColorfulPrint · ICC 打印工作台")
+        self.texts = TextBindings()
+        self.texts.bind(self.setWindowTitle, "ColorfulPrint · ICC Print Studio")
         self.setWindowIcon(app_icon())
         self.setAcceptDrops(True)
         self.resize(1220, 800)
@@ -59,6 +61,11 @@ class MainWindow(QMainWindow):
         self.photo_layouts = {}
         self.last_print = None
         self.current_source = None
+        self.preview_caption = ""
+        self.preview_error = ""
+        self.thumb_errors = {}
+        self.system_profile = None
+        self.display_error = ""
         self.icc_dir = None
         self.preview_work = WorkQueue(self)
         self.thumb_work = WorkQueue(self)
@@ -83,8 +90,20 @@ class MainWindow(QMainWindow):
         splitter.setStretchFactor(1, 1)
         splitter.setSizes([220, 680, 310])
         outer.addWidget(splitter, 1)
+        self.language = QComboBox()
+        self.texts.bind(self.language.setAccessibleName, "Language")
+        self.texts.bind(self.language.setToolTip, "Language")
+        self.texts.item(self.language, "Follow system", "system")
+        for code, native_name in LANGUAGES.items():
+            self.language.addItem(native_name, code)
+        self.language.setCurrentIndex(self.language.findData(saved_preference()))
+        self.language.currentIndexChanged.connect(self.change_language)
+        language_label = self.texts.label("Language")
+        language_label.setBuddy(self.language)
+        self.statusBar().addPermanentWidget(language_label)
+        self.statusBar().addPermanentWidget(self.language)
         self.statusBar().setSizeGripEnabled(False)
-        self.statusBar().showMessage("就绪")
+        self.statusBar().showMessage(tr("Ready"))
         for shortcut, func in [(QKeySequence.StandardKey.Open, self.open_images),
                                (QKeySequence.StandardKey.Print, self.start_print)]:
             action = QAction(self)
@@ -96,6 +115,20 @@ class MainWindow(QMainWindow):
         shortcut.activated.connect(self.remove_current)
         self.update_actions()
 
+    def change_language(self, index):
+        preference = self.language.itemData(index)
+        save_preference(preference)
+        set_language(preference)
+        self.setLocale(QLocale())
+        self.texts.refresh()
+        self.update_display_label()
+        self.update_actions()
+        self.update_preview_labels()
+        with QSignalBlocker(self.queue):
+            for path, error in self.thumb_errors.items():
+                self.items[path].setToolTip(f"{path}\n{error}")
+        self.statusBar().showMessage(tr("Ready"))
+
     def header(self):
         header = QFrame()
         header.setObjectName("header")
@@ -106,9 +139,9 @@ class MainWindow(QMainWindow):
         row.addWidget(icon)
         row.addWidget(label("ColorfulPrint", "brand"))
         row.addStretch()
-        row.addWidget(button("导入图像…", self.open_images))
-        self.export_btn = button("导出校样…", self.start_export)
-        self.print_btn = button("打印…", self.start_print, "primary")
+        row.addWidget(self.texts.button("Import images…", self.open_images))
+        self.export_btn = self.texts.button("Export proofs…", self.start_export)
+        self.print_btn = self.texts.button("Print…", self.start_print, "primary")
         row.addWidget(self.export_btn)
         row.addWidget(self.print_btn)
         return header
@@ -120,7 +153,7 @@ class MainWindow(QMainWindow):
         panel.setMaximumWidth(430)
         layout = QVBoxLayout(panel)
         layout.setContentsMargins(10, 15, 10, 10)
-        layout.addWidget(label("图像队列", "heading"))
+        layout.addWidget(self.texts.label("Image queue", "heading"))
         self.counter = label("", "muted")
         layout.addWidget(self.counter)
         self.queue = QListWidget()
@@ -133,9 +166,9 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.queue, 1)
         row = QHBoxLayout()
         row.setSpacing(3)
-        row.addWidget(button("全选", lambda: self.check_all(True), "small"))
-        row.addWidget(button("全不选", lambda: self.check_all(False), "small"))
-        self.remove_btn = button("移除", self.remove_current, "small")
+        row.addWidget(self.texts.button("Select all", lambda: self.check_all(True), "small"))
+        row.addWidget(self.texts.button("Deselect all", lambda: self.check_all(False), "small"))
+        self.remove_btn = self.texts.button("Remove", self.remove_current, "small")
         row.addWidget(self.remove_btn)
         layout.addLayout(row)
         return panel
@@ -148,9 +181,9 @@ class MainWindow(QMainWindow):
         layout.setSpacing(0)
         options = QHBoxLayout()
         options.setContentsMargins(9, 7, 9, 7)
-        self.image_btn = button("图像预览", self.settings_changed, "small")
-        self.proof_btn = button("软打样", self.settings_changed, "small")
-        self.fit_btn = button("适应", self.change_zoom, "small")
+        self.image_btn = self.texts.button("Image preview", self.settings_changed, "small")
+        self.proof_btn = self.texts.button("Soft proof", self.settings_changed, "small")
+        self.fit_btn = self.texts.button("Fit", self.change_zoom, "small")
         self.actual_btn = button("100%", self.change_zoom, "small")
         for pair in ((self.image_btn, self.proof_btn), (self.fit_btn, self.actual_btn)):
             group = QButtonGroup(panel)
@@ -160,10 +193,10 @@ class MainWindow(QMainWindow):
                 options.addWidget(btn)
             pair[0].setChecked(True)
             options.addStretch()
-        self.actual_btn.setToolTip("按原始像素查看，可拖动平移")
+        self.texts.bind(self.actual_btn.setToolTip, "View at original pixel size. Drag to pan.")
         layout.addLayout(options)
         self.stack = QStackedWidget()
-        self.empty = EmptyView()
+        self.empty = EmptyView(self.texts)
         self.empty.openRequested.connect(self.open_images)
         self.view = ImageView()
         self.view_note = label("", "muted")
@@ -182,14 +215,14 @@ class MainWindow(QMainWindow):
         return panel
 
     def profile_field(self, layout, title, role):
-        layout.addWidget(label(title, "field"))
+        layout.addWidget(self.texts.label(title, "field"))
         row = QHBoxLayout()
         combo = QComboBox()
         combo.setMinimumContentsLength(10)
         combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         row.addWidget(combo, 1)
-        load = button("载入…", lambda: self.browse_role(role), "small")
-        load.setAccessibleName(f"载入{title}")
+        load = self.texts.button("Load…", lambda: self.browse_role(role), "small")
+        self.texts.bind(lambda name: load.setAccessibleName(tr("Load {title}", title=name)), title)
         row.addWidget(load)
         layout.addLayout(row)
         return combo
@@ -201,28 +234,30 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(13, 14, 13, 12)
         layout.setSpacing(7)
         row = QHBoxLayout()
-        row.addWidget(label("色彩管理", "heading"))
+        row.addWidget(self.texts.label("Color management", "heading"))
         row.addStretch()
-        row.addWidget(button("ICC 查看器", self.inspect, "small"))
+        row.addWidget(self.texts.button("ICC viewer", self.inspect, "small"))
         layout.addLayout(row)
-        self.output_combo = self.profile_field(layout, "打印机 / 纸张 ICC", "printer")
-        self.output_combo.addItem("请选择打印机 ICC", None)
-        self.source_combo = self.profile_field(layout, "未标记图像的源 ICC", "source")
-        self.source_combo.setToolTip("优先读取每张图像内嵌的 ICC。此设置用于没有内嵌配置的图像。")
+        self.output_combo = self.profile_field(layout, tr_noop("Printer / paper ICC"), "printer")
+        self.texts.item(self.output_combo, "Select a printer ICC profile", None)
+        self.source_combo = self.profile_field(layout, tr_noop("Source ICC for untagged images"), "source")
+        self.texts.bind(self.source_combo.setToolTip, "An embedded ICC takes priority. This setting applies to images without an embedded profile.")
         for name, profile in working_spaces().items():
-            self.source_combo.addItem(name, profile)
-        self.display_combo = self.profile_field(layout, "显示器 ICC", "display")
-        self.display_combo.addItem("系统显示器 · sRGB 回退", srgb())
+            self.texts.item(self.source_combo, name, profile)
+        self.display_combo = self.profile_field(layout, tr_noop("Display ICC"), "display")
+        self.display_combo.addItem(tr("System display · sRGB fallback"), srgb())
         self.display_combo.addItem("sRGB", srgb())
         self.intent = QComboBox()
-        for name in INTENTS:
-            self.intent.addItem(name)
-        layout.addWidget(label("渲染意图", "field"))
+        for name, intent in INTENTS.items():
+            self.texts.item(self.intent, name, int(intent))
+        layout.addWidget(self.texts.label("Rendering intent", "field"))
         layout.addWidget(self.intent)
-        self.bpc = QCheckBox("黑点补偿")
+        self.bpc = QCheckBox()
+        self.texts.bind(self.bpc.setText, "Black point compensation")
         self.bpc.setChecked(True)
-        self.paper_white = QCheckBox("模拟纸白")
-        self.paper_white.setToolTip("软打样时以绝对比色模拟纸白")
+        self.paper_white = QCheckBox()
+        self.texts.bind(self.paper_white.setText, "Simulate paper white")
+        self.texts.bind(self.paper_white.setToolTip, "Use absolute colorimetric rendering to simulate paper white in the soft proof.")
         flags = QHBoxLayout()
         flags.addWidget(self.bpc)
         flags.addWidget(self.paper_white)
@@ -230,21 +265,20 @@ class MainWindow(QMainWindow):
         layout.addSpacing(5)
         layout.addWidget(rule())
         row = QHBoxLayout()
-        row.addWidget(label("色调曲线", "heading"))
+        row.addWidget(self.texts.label("Tone curve", "heading"))
         row.addStretch()
-        row.addWidget(button("重置", self.reset_curve, "small"))
+        row.addWidget(self.texts.button("Reset", self.reset_curve, "small"))
         layout.addLayout(row)
         self.curve_plot = Plot()
         self.curve_plot.setFixedHeight(86)
         layout.addWidget(self.curve_plot)
         self.sliders, self.values = [], []
-        for name, initial in (("阴影", 64), ("中间调", 128), ("高光", 192)):
+        for name, initial in ((tr_noop("Shadows"), 64), (tr_noop("Midtones"), 128), (tr_noop("Highlights"), 192)):
             line = QHBoxLayout()
-            name_label = label(name, "field")
-            name_label.setFixedWidth(43)
+            name_label = self.texts.label(name, "field")
             line.addWidget(name_label)
             slider = QSlider(Qt.Orientation.Horizontal)
-            slider.setAccessibleName(name)
+            self.texts.bind(slider.setAccessibleName, name)
             slider.setRange(0, 255)
             slider.setValue(initial)
             value = label(str(initial))
@@ -283,14 +317,18 @@ class MainWindow(QMainWindow):
                 if profile:
                     profile.check_role("display")
         except Exception as exc:
-            detail = str(exc)
+            detail = error_text(exc)
             profile = None
-        name = f"系统 · {profile.name}" if profile else "系统显示器 · sRGB 回退"
-        self.display_combo.setItemText(0, name)
+        self.system_profile, self.display_error = profile, detail
         self.display_combo.setItemData(0, profile or srgb())
-        self.display_combo.setItemData(0, detail or name, Qt.ItemDataRole.ToolTipRole)
+        self.update_display_label()
         if self.display_combo.currentIndex() == 0:
             self.settings_changed()
+
+    def update_display_label(self):
+        name = tr("System · {name}", name=self.system_profile) if self.system_profile else tr("System display · sRGB fallback")
+        self.display_combo.setItemText(0, name)
+        self.display_combo.setItemData(0, str(self.display_error or name), Qt.ItemDataRole.ToolTipRole)
 
     def update_curve(self):
         curve = Curve(*(s.value() for s in self.sliders))
@@ -310,12 +348,13 @@ class MainWindow(QMainWindow):
 
     def recipe(self):
         return Recipe(self.source_combo.currentData(), self.output_combo.currentData(),
-                      INTENTS[self.intent.currentText()], self.bpc.isChecked(),
+                      Intent(self.intent.currentData()), self.bpc.isChecked(),
                       self.paper_white.isChecked(), Curve(*(s.value() for s in self.sliders)))
 
     def open_images(self):
-        paths, _ = QFileDialog.getOpenFileNames(self, "导入图像", "",
-                "图像 (*.jpg *.jpeg *.png *.tif *.tiff *.webp *.bmp *.JPG *.JPEG *.PNG *.TIF *.TIFF *.WEBP *.BMP);;所有文件 (*)")
+        patterns = " ".join(f"*{ext} *{ext.upper()}" for ext in sorted(IMAGE_EXTENSIONS))
+        filters = f'{tr("Images")} ({patterns});;{tr("All files")} (*)'
+        paths, _ = QFileDialog.getOpenFileNames(self, tr("Import images"), "", filters)
         self.add_paths([Path(path) for path in paths])
 
     def add_paths(self, paths):
@@ -345,9 +384,9 @@ class MainWindow(QMainWindow):
                 self.request_thumb(path)
         self.update_actions()
         if new or skipped:
-            message = f"已添加 {len(new)} 张图像"
+            message = tr("Images added: {count}", count=len(new))
             if skipped:
-                message += f" · 已跳过 {skipped} 个不支持的文件"
+                message += tr(" · Unsupported files skipped: {skipped}", skipped=skipped)
             self.statusBar().showMessage(message)
 
     def checked_paths(self):
@@ -356,17 +395,17 @@ class MainWindow(QMainWindow):
     def update_actions(self):
         count = len(self.checked_paths())
         profile = self.output_combo.currentData()
-        self.counter.setText(f"{len(self.items)} 张图像  ·  勾选 {count} 张")
+        self.counter.setText(tr("Images: {total}  ·  Selected: {count}", total=len(self.items), count=count))
         self.proof_btn.setEnabled(profile is not None)
         self.paper_white.setEnabled(profile is not None)
         self.remove_btn.setEnabled(bool(self.items))
         self.export_btn.setEnabled(bool(count and profile))
         printable = profile is not None and profile.mode in NATIVE_RASTER_FORMATS
         self.print_btn.setEnabled(bool(count and printable))
-        hint = "请勾选图像并加载与纸张匹配的打印机 ICC"
-        self.export_btn.setToolTip("将勾选图像导出为 sRGB 校样 PNG" if count and profile else hint)
-        self.print_btn.setToolTip("当前打印后端接收 RGB 设备数据" if profile and not printable
-                                  else "打印勾选的图像" if count and profile else hint)
+        hint = tr("Select images and load a printer ICC profile for the paper.")
+        self.export_btn.setToolTip(tr("Export selected images as sRGB proof PNGs") if count and profile else hint)
+        self.print_btn.setToolTip(tr("This print backend accepts RGB device data.") if profile and not printable
+                                  else tr("Print selected images") if count and profile else hint)
 
     def check_all(self, checked):
         with QSignalBlocker(self.queue):
@@ -379,6 +418,7 @@ class MainWindow(QMainWindow):
         if row >= 0:
             path = self.queue.item(row).data(Qt.ItemDataRole.UserRole)
             del self.items[path]
+            self.thumb_errors.pop(path, None)
             self.photo_layouts.pop(path, None)
             self.queue.takeItem(row)
             self.update_actions()
@@ -390,7 +430,7 @@ class MainWindow(QMainWindow):
                 file, profile = chosen
                 self.use_profile(role, file, profile)
         except (ValueError, OSError) as exc:
-            QMessageBox.warning(self, "无法载入 ICC", str(exc))
+            QMessageBox.warning(self, tr("Could not load ICC profile"), str(exc))
 
     def use_profile(self, role: str, file: Path, profile: Profile):
         profile.check_role(role)
@@ -405,12 +445,16 @@ class MainWindow(QMainWindow):
         if role == "printer":
             self.proof_btn.setChecked(True)
         self.settings_changed()
-        self.statusBar().showMessage(f"已载入 {profile.name}  ·  ICC v{profile.version}  ·  {profile.space}")
+        self.statusBar().showMessage(tr(
+            "Loaded {name}  ·  ICC v{version}  ·  {space}",
+            name=profile.name, version=profile.version, space=profile.space))
 
     def inspect(self):
         choices = []
-        for name, profile in (("打印机", self.output_combo.currentData()), ("当前图像", self.current_source),
-                              ("显示器", self.display_combo.currentData()), ("回退源", self.source_combo.currentData())):
+        for name, profile in ((tr("Printer"), self.output_combo.currentData()),
+                              (tr("Current image"), self.current_source),
+                              (tr("Monitor"), self.display_combo.currentData()),
+                              (tr("Fallback source"), self.source_combo.currentData())):
             if profile:
                 choices.append((f"{name} · {profile.name}", profile))
         viewer = ProfileDialog(self, choices)
@@ -438,6 +482,10 @@ class MainWindow(QMainWindow):
         item = self.items.get(path)
         if not item:
             return
+        if error:
+            self.thumb_errors[path] = error
+        else:
+            self.thumb_errors.pop(path, None)
         with QSignalBlocker(self.queue):
             icon = QIcon()
             if result:
@@ -455,55 +503,68 @@ class MainWindow(QMainWindow):
     def request_preview(self):
         self.preview_work.clear()
         self.current_source = None
+        self.preview_error = ""
         item = self.queue.currentItem()
         if not item:
             self.stack.setCurrentWidget(self.empty)
             self.view.canvas.clear()
-            self.metadata.clear()
+            self.preview_caption = ""
+            self.update_preview_labels()
             return
         path = item.data(Qt.ItemDataRole.UserRole)
-        self.metadata.setText(path.name)
-        self.view_note.setText("正在生成预览…")
+        self.preview_caption = path.name
+        self.metadata.setToolTip(str(path))
         self.stack.setCurrentWidget(self.view_note)
+        self.update_preview_labels()
         edge = 1700 if self.fit_btn.isChecked() else None
         self.preview_work.submit(path, make_preview, path, self.recipe(), self.display_combo.currentData(),
                                  self.proof_btn.isChecked(), edge)
 
     def preview_ready(self, path, result, error):
         if error:
-            self.view_note.setText(f"{path.name}\n\n{error}")
+            self.preview_error = error
             self.stack.setCurrentWidget(self.view_note)
+            self.update_preview_labels()
             return
         self.current_source = result.source
         self.stack.setCurrentWidget(self.view)
         self.view.set_image(result.image)
         width, height = result.original_size
-        basis = "内嵌" if result.embedded else "回退"
-        self.metadata.setText(f"{path.name}   ·   {width} × {height} px   ·   {basis} ICC {result.source.name}")
-        self.metadata.setToolTip(str(path))
+        basis = Message("Embedded") if result.embedded else Message("Fallback")
+        self.preview_caption = Message("{filename}   ·   {width} × {height} px   ·   ICC ({basis}): {name}",
+                                       filename=path.name, width=width, height=height, basis=basis, name=result.source)
+        self.update_preview_labels()
+
+    def update_preview_labels(self):
+        self.metadata.setText(str(self.preview_caption))
+        if self.stack.currentWidget() is self.view_note:
+            self.view_note.setText(f"{self.preview_caption}\n\n{self.preview_error}" if self.preview_error
+                                   else tr("Generating preview…"))
 
     def start_export(self):
         paths = self.checked_paths()
         if not self.export_btn.isEnabled():
             return
-        directory = QFileDialog.getExistingDirectory(self, "选择校样输出目录")
+        directory = QFileDialog.getExistingDirectory(self, tr("Choose proof output folder"))
         if not directory:
             return
         recipe = self.recipe()
-        dialog = JobDialog(self, "批量导出校样",
+        dialog = JobDialog(self, tr("Batch proof export"),
                            lambda progress: export_proofs(paths, recipe, Path(directory), progress))
         try:
             result = dialog.run()
-            message = f"已导出 {len(result.written)} 张校样到 {directory}"
+            message = tr("Exported to {directory} · Proofs: {count}", count=len(result.written), directory=directory)
             if result.cancelled:
-                message += " · 已取消剩余图像"
+                message += tr(" · Remaining images cancelled")
             if result.errors:
-                box = QMessageBox(QMessageBox.Icon.Warning, "校样导出", f"{message}\n{len(result.errors)} 张失败。", parent=self)
+                box = QMessageBox(QMessageBox.Icon.Warning, tr("Proof export"), tr(
+                    "{message}\nFailed: {count}",
+                    message=message, count=len(result.errors)), parent=self)
                 box.setDetailedText("\n".join(result.errors))
                 box.exec()
             self.statusBar().showMessage(message)
         except Exception as exc:
-            QMessageBox.warning(self, "导出失败", str(exc))
+            QMessageBox.warning(self, tr("Export failed"), str(exc))
         finally:
             dialog.deleteLater()
 
@@ -520,15 +581,15 @@ class MainWindow(QMainWindow):
         self.photo_layouts.update(zip(paths, settings.photos))
         self.last_print = (printer, settings)
         dialog.deleteLater()
-        job = JobDialog(self, "批量打印",
+        job = JobDialog(self, tr("Batch printing"),
                         lambda progress: print_batch(paths, recipe, printer, settings, progress, output))
         try:
             receipt = job.run()
-            self.statusBar().showMessage(f"已提交至 {receipt}")
+            self.statusBar().showMessage(tr("Submitted to {receipt}", receipt=receipt))
         except Cancelled:
-            self.statusBar().showMessage("已取消打印任务")
+            self.statusBar().showMessage(tr("Print job cancelled"))
         except Exception as exc:
-            QMessageBox.warning(self, "打印失败", str(exc))
+            QMessageBox.warning(self, tr("Print failed"), str(exc))
         finally:
             job.deleteLater()
 
@@ -546,7 +607,7 @@ class MainWindow(QMainWindow):
                 try:
                     self.use_profile("printer", path, read_profile(path.read_bytes()))
                 except (ValueError, OSError) as exc:
-                    QMessageBox.warning(self, "无法载入打印机 ICC", str(exc))
+                    QMessageBox.warning(self, tr("Could not load printer ICC profile"), str(exc))
             else:
                 paths.append(path)
         self.add_paths(paths)

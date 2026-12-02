@@ -6,6 +6,8 @@ from ctypes import wintypes as wt
 
 import win32con as wc
 
+from ..i18n import tr
+
 
 class DevMode(ct.Structure):
     # Printer branch of the public DEVMODEW, through dmMediaType.
@@ -37,7 +39,7 @@ def driver_mode(handle, name, data=None, *, prompt=None):
     handle = int(handle)
     size = _doc_properties(0, handle, name, None, None, 0)
     if size < ct.sizeof(DevMode):
-        raise OSError("打印机驱动未提供可用的 DEVMODE。")
+        raise OSError(tr("The driver did not provide a usable DEVMODE."))
     out = ct.create_string_buffer(size)
     flags = wc.DM_OUT_BUFFER | (wc.DM_IN_BUFFER if data else 0)
     if prompt is not None:
@@ -46,11 +48,11 @@ def driver_mode(handle, name, data=None, *, prompt=None):
     if result == wc.IDCANCEL and prompt is not None:
         return None
     if result != wc.IDOK:
-        raise OSError(f"打印机驱动设置失败（{result}）。")
+        raise OSError(tr("Printer driver configuration failed ({result}).", result=result))
     header = DevMode.from_buffer(out)
     length = header.Size + header.DriverExtra
     if not ct.sizeof(DevMode) <= header.Size <= length <= size:
-        raise OSError("打印机驱动返回了无效的 DEVMODE 长度。")
+        raise OSError(tr("The driver returned an invalid DEVMODE length."))
     return out.raw[:length]
 
 
@@ -81,7 +83,7 @@ def request_borderless(name: str, mode: bytes) -> bytes:
         if initialized in (0, 1):
             resources.callback(ole.CoUninitialize)
         elif initialized != -2147417850:  # RPC_E_CHANGED_MODE means COM is already initialized.
-            raise OSError(f"无法初始化打印票据服务（{initialized}）。")
+            raise OSError(tr("Could not initialize the Print Ticket service ({initialized}).", initialized=initialized))
         provider = _ptr()
         open_provider(name, 1, ct.byref(provider))
         resources.callback(_function(pt, "PTCloseProvider", ct.HRESULT, _ptr), provider)
@@ -89,7 +91,7 @@ def request_borderless(name: str, mode: bytes) -> bytes:
         def memory_stream(data=b""):
             handle = _ptr(stream(data or None, len(data)))
             if not handle:
-                raise OSError("无法创建打印票据流。")
+                raise OSError(tr("Could not create the Print Ticket stream."))
             resources.callback(release, ct.byref(handle))
             return handle
 
